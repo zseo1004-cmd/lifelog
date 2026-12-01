@@ -1625,6 +1625,27 @@
             <button type="button" class="btn btn-secondary btn-sm" onclick="saveManualStudyLog()">+ 수동 추가</button>
           </div>
         </div>
+        <div class="media-toolbar" style="margin-bottom:8px;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex:1;">
+            <select id="studyHistorySubjectFilter" class="select media-toolbar-select" onchange="setStudyHistorySubjectFilter(this.value)">
+              <option value="all">과목: 전체</option>
+            </select>
+            <select id="studyHistoryTypeFilter" class="select media-toolbar-select" onchange="setStudyHistoryTypeFilter(this.value)">
+              <option value="all">유형: 전체</option>
+              <option value="stopwatch">스톱워치/수동 시간</option>
+              <option value="plan">자동 학습 계획</option>
+            </select>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <label class="field-label" style="margin:0; white-space:nowrap;">정렬:</label>
+            <select id="studyHistorySortSelect" class="select media-toolbar-select" onchange="setStudyHistorySort(this.value)">
+              <option value="dateDesc">최신순</option>
+              <option value="dateAsc">오래된순</option>
+              <option value="minsDesc">공부시간 많은순</option>
+              <option value="minsAsc">공부시간 적은순</option>
+            </select>
+          </div>
+        </div>
         <div id="studyHistoryList"></div>
       </div>
     </section>
@@ -2212,6 +2233,9 @@
       var currentTab = 'today';
       var todayFilter = 'all';
       var studyStatusFilter = 'all';
+      var studyHistorySubjectFilter = 'all';
+      var studyHistoryTypeFilter = 'all';
+      var studyHistorySortBy = 'dateDesc';
       var bookStatusFilter = 'all';
       var bookSortBy = 'default';
       var dramaStatusFilter = 'all';
@@ -2745,7 +2769,7 @@
           var smm = String(startM % 60).padStart(2, '0');
           return { startHHMM: sh + ':' + smm, endHHMM: eTime, minutes: mins };
         }
-        if (lg.done && mins > 0 && !sTime && !eTime) {
+        if (lg.done && mins > 0 && !sTime && !eTime && lg.category !== 'study' && !lg.planId) {
           var now = new Date();
           var endNowM = now.getHours() * 60 + now.getMinutes();
           var startNowM = Math.max(0, endNowM - mins);
@@ -2788,6 +2812,34 @@
         }
         if (cleared > 0) return cleared;
 
+        if (lg.category === 'sleep') {
+          var bTime = lg.bedTime || lg.startTime || '';
+          var wTime = lg.wakeTime || lg.endTime || '';
+          if (bTime && wTime && bTime.indexOf(':') !== -1 && wTime.indexOf(':') !== -1) {
+            var bp = bTime.split(':');
+            var wp = wTime.split(':');
+            var bMin = (Number(bp[0]) || 0) * 60 + (Number(bp[1]) || 0);
+            var wMin = (Number(wp[0]) || 0) * 60 + (Number(wp[1]) || 0);
+            if (wMin > bMin) {
+              var s1 = Math.max(0, Math.floor(bMin / 10));
+              var e1 = Math.min(143, Math.ceil(wMin / 10) - 1);
+              for (var idx1 = s1; idx1 <= e1; idx1++) {
+                if (slots[idx1] && slots[idx1].cat === 'sleep') { slots[idx1] = null; cleared++; }
+              }
+            } else {
+              var eMorning = Math.min(143, Math.ceil(wMin / 10) - 1);
+              for (var idx2 = 0; idx2 <= eMorning; idx2++) {
+                if (slots[idx2] && slots[idx2].cat === 'sleep') { slots[idx2] = null; cleared++; }
+              }
+              var sNight = Math.max(0, Math.floor(bMin / 10));
+              for (var idx3 = sNight; idx3 < 144; idx3++) {
+                if (slots[idx3] && slots[idx3].cat === 'sleep') { slots[idx3] = null; cleared++; }
+              }
+            }
+            if (cleared > 0) return cleared;
+          }
+        }
+
         var win = resolveLogEffectiveTimeWindow(lg);
         if (win && win.startHHMM && win.minutes > 0) {
           var p = win.startHHMM.split(':');
@@ -2807,8 +2859,16 @@
 
       function syncSingleLogToTracker(lg) {
         if (!lg) return 0;
-        if (lg.category === 'sleep' && lg.bedTime && lg.wakeTime) {
-          return paintSleepWindowOnTracker(lg.date, lg.bedTime, lg.wakeTime, lg.title, lg.id);
+        if (lg.category === 'sleep') {
+          var bTime = lg.bedTime || lg.startTime || '';
+          var wTime = lg.wakeTime || lg.endTime || '';
+          if (bTime && wTime) {
+            lg.bedTime = bTime;
+            lg.wakeTime = wTime;
+            lg.startTime = bTime;
+            lg.endTime = wTime;
+            return paintSleepWindowOnTracker(lg.date, bTime, wTime, lg.title, lg.id);
+          }
         }
         var win = resolveLogEffectiveTimeWindow(lg);
         if (!win || win.minutes <= 0) return 0;
@@ -3079,18 +3139,26 @@
         targetLog.done = !targetLog.done;
 
         if (targetLog.done) {
-          if (!targetLog.minutes || targetLog.minutes <= 0) {
+          var isStudyOrPlan = targetLog.category === 'study' || !!targetLog.planId;
+          if (!isStudyOrPlan && (!targetLog.minutes || targetLog.minutes <= 0)) {
             targetLog.minutes = 30;
           }
-          var painted = syncSingleLogToTracker(targetLog);
+          var painted = 0;
+          if (!isStudyOrPlan || (targetLog.startTime && (targetLog.minutes || 0) > 0)) {
+            painted = syncSingleLogToTracker(targetLog);
+          }
           if (targetLog.planId) {
             recalculatePlanFromLogs(targetLog.planId);
           }
           saveState();
           renderAll();
-          showToast(painted > 0
-            ? '완료 체크됨 · 타임트래커(' + painted + '칸)에도 자동 동기화되었습니다.'
-            : '완료 체크되었습니다.');
+          if (isStudyOrPlan && painted === 0) {
+            showToast('완료 체크됨 · 공부 시간은 공부 탭 스톱워치로 기록하면 타임트래커에 반영됩니다.');
+          } else {
+            showToast(painted > 0
+              ? '완료 체크됨 · 타임트래커(' + painted + '칸)에도 자동 동기화되었습니다.'
+              : '완료 체크되었습니다.');
+          }
         } else {
           var cleared = clearLogFromTracker(targetLog);
           if (targetLog.planId) {
@@ -3119,15 +3187,37 @@
 
         var sm = target.scheduleMeta || {};
         var isSched = target.category === 'schedule';
+        var isSleep = target.category === 'sleep';
+        var initStart = isSleep ? (target.bedTime || target.startTime || '') : (target.startTime || '');
+        var initEnd = isSleep ? (target.wakeTime || target.endTime || '') : (target.endTime || '');
+        var initCond = Number(target.condition) || 0;
+        if (!initCond && target.title) {
+          var condMatch = target.title.match(/컨디션\s*([1-5])점/);
+          if (condMatch) initCond = Number(condMatch[1]);
+        }
+        if (!initCond) initCond = 4;
+
         var baseMemoVal = typeof target.rawMemo === 'string' ? target.rawMemo : (isSched ? '' : (target.memo || ''));
 
         var bodyHtml =
-          '<div class="modal-form-group"><label class="field-label">영역 분류</label><select id="edLogCat" class="select" onchange="toggleEditModalScheduleBox()">' + catOpts + '</select></div>' +
+          '<div class="modal-form-group"><label class="field-label">영역 분류</label><select id="edLogCat" class="select" onchange="toggleEditModalCategoryBoxes()">' + catOpts + '</select></div>' +
           '<div class="modal-form-group"><label class="field-label">내용</label><input type="text" id="edLogTitle" class="input" value="' + escapeHtml(target.title) + '" required /></div>' +
           '<div class="grid-3">' +
             '<div class="modal-form-group"><label class="field-label">날짜</label><input type="date" id="edLogDate" class="input" value="' + escapeHtml(target.date) + '" required /></div>' +
-            '<div class="modal-form-group"><label class="field-label">시작 시간 (선택)</label><input type="time" id="edLogStartTime" class="input" value="' + escapeHtml(target.startTime || '') + '" onchange="onEditLogTimeChange()" /></div>' +
-            '<div class="modal-form-group"><label class="field-label">완료 시간 (선택)</label><input type="time" id="edLogEndTime" class="input" value="' + escapeHtml(target.endTime || '') + '" onchange="onEditLogTimeChange()" /></div>' +
+            '<div class="modal-form-group"><label class="field-label" id="edLogStartLabel">' + (isSleep ? '취침 시간' : '시작 시간 (선택)') + '</label><input type="time" id="edLogStartTime" class="input" value="' + escapeHtml(initStart) + '" onchange="onEditLogTimeChange()" /></div>' +
+            '<div class="modal-form-group"><label class="field-label" id="edLogEndLabel">' + (isSleep ? '기상 시간' : '완료 시간 (선택)') + '</label><input type="time" id="edLogEndTime" class="input" value="' + escapeHtml(initEnd) + '" onchange="onEditLogTimeChange()" /></div>' +
+          '</div>' +
+          '<div id="edSleepBox" class="optional-schedule-box' + (isSleep ? ' visible' : '') + '" style="margin-bottom:10px;">' +
+            '<div style="font-size:11px; font-weight:800; color:var(--primary);">수면 컨디션 및 취침·기상 시간 설정</div>' +
+            '<div class="modal-form-group" style="margin-bottom:0;"><label class="field-label">수면 컨디션 (1~5점)</label>' +
+              '<select id="edSleepCondition" class="select">' +
+                '<option value="5"' + (initCond === 5 ? ' selected' : '') + '>5점 - 매우 상쾌함</option>' +
+                '<option value="4"' + (initCond === 4 ? ' selected' : '') + '>4점 - 개운함</option>' +
+                '<option value="3"' + (initCond === 3 ? ' selected' : '') + '>3점 - 보통</option>' +
+                '<option value="2"' + (initCond === 2 ? ' selected' : '') + '>2점 - 약간 피곤함</option>' +
+                '<option value="1"' + (initCond === 1 ? ' selected' : '') + '>1점 - 매우 피곤함</option>' +
+              '</select>' +
+            '</div>' +
           '</div>' +
           '<div id="edScheduleBox" class="optional-schedule-box' + (isSched ? ' visible' : '') + '" style="margin-bottom:10px;">' +
             '<div style="font-size:11px; font-weight:800; color:var(--primary);">일정 상세 · 예약 vs 실제 일정 기록</div>' +
@@ -3165,23 +3255,39 @@
           '<div class="modal-form-group"><label class="field-label">메모 (선택)</label><input type="text" id="edLogMemo" class="input" value="' + escapeHtml(baseMemoVal) + '" /></div>' +
           '<div class="modal-form-group"><label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer;"><input type="checkbox" id="edLogSyncTt" checked /><span>저장 시 타임트래커에도 시간 반영</span></label></div>';
 
-        openEditModal('기록 수정 · 실제 내용 추가', bodyHtml, function () {
+        openEditModal('기록 수정 · 상세 설정', bodyHtml, function () {
           clearLogFromTracker(target);
           var nextCat = document.getElementById('edLogCat').value;
           target.category = nextCat;
-          target.title = document.getElementById('edLogTitle').value.trim() || target.title;
+          var inputTitle = document.getElementById('edLogTitle').value.trim() || target.title;
           target.date = document.getElementById('edLogDate').value || target.date;
           target.startTime = document.getElementById('edLogStartTime').value || '';
           target.endTime = document.getElementById('edLogEndTime').value || '';
           var mVal = Math.max(0, Number(document.getElementById('edLogMins').value) || 0);
-          if (target.startTime && target.endTime && mVal === 0) {
-            mVal = calcDiffMinutesBetweenHHMM(target.startTime, target.endTime);
+          if (target.startTime && target.endTime) {
+            mVal = nextCat === 'sleep'
+              ? calcSleepMinutes(target.startTime, target.endTime)
+              : calcDiffMinutesBetweenHHMM(target.startTime, target.endTime);
           }
           target.minutes = mVal;
           var rawMemo = document.getElementById('edLogMemo').value.trim();
           target.rawMemo = rawMemo;
 
-          if (nextCat === 'schedule') {
+          if (nextCat === 'sleep') {
+            var condVal = Number(document.getElementById('edSleepCondition').value) || 4;
+            target.condition = condVal;
+            target.bedTime = target.startTime;
+            target.wakeTime = target.endTime;
+            var durLabel = formatMinutesKorean(mVal);
+            if (/^수면\s/.test(inputTitle)) {
+              target.title = '수면 ' + durLabel + ' (컨디션 ' + condVal + '점)';
+            } else {
+              target.title = inputTitle;
+            }
+            target.memo = rawMemo;
+            target.scheduleMeta = null;
+          } else if (nextCat === 'schedule') {
+            target.title = inputTitle;
             var stTime = document.getElementById('edSchedTime').value.trim();
             var stPlace = document.getElementById('edSchedPlace').value.trim();
             var stPeople = document.getElementById('edSchedPeople').value.trim();
@@ -3212,35 +3318,46 @@
             };
             target.memo = composeScheduleDetailMemo(target.scheduleMeta, rawMemo);
           } else {
+            target.title = inputTitle;
             target.scheduleMeta = null;
             target.memo = rawMemo;
           }
 
+          var painted = 0;
           if (document.getElementById('edLogSyncTt').checked) {
-            syncSingleLogToTracker(target);
+            painted = syncSingleLogToTracker(target);
           }
 
           saveState();
           renderAll();
-          showToast('기록이 수정되었습니다.');
+          showToast(painted > 0 ? '기록 수정 및 타임트래커(' + painted + '칸) 동기화가 완료되었습니다.' : '기록이 수정되었습니다.');
         });
       };
 
       window.onEditLogTimeChange = function () {
+        var catEl = document.getElementById('edLogCat');
         var st = document.getElementById('edLogStartTime');
         var et = document.getElementById('edLogEndTime');
         var mEl = document.getElementById('edLogMins');
         if (st && et && mEl && st.value && et.value) {
-          mEl.value = calcDiffMinutesBetweenHHMM(st.value, et.value);
+          mEl.value = (catEl && catEl.value === 'sleep')
+            ? calcSleepMinutes(st.value, et.value)
+            : calcDiffMinutesBetweenHHMM(st.value, et.value);
         }
       };
 
-      window.toggleEditModalScheduleBox = function () {
+      window.toggleEditModalCategoryBoxes = function () {
         var sel = document.getElementById('edLogCat');
-        var box = document.getElementById('edScheduleBox');
-        if (sel && box) {
-          box.classList.toggle('visible', sel.value === 'schedule');
-        }
+        var schedBox = document.getElementById('edScheduleBox');
+        var sleepBox = document.getElementById('edSleepBox');
+        var sLabel = document.getElementById('edLogStartLabel');
+        var eLabel = document.getElementById('edLogEndLabel');
+        if (!sel) return;
+        var val = sel.value;
+        if (schedBox) schedBox.classList.toggle('visible', val === 'schedule');
+        if (sleepBox) sleepBox.classList.toggle('visible', val === 'sleep');
+        if (sLabel) sLabel.textContent = val === 'sleep' ? '취침 시간' : '시작 시간 (선택)';
+        if (eLabel) eLabel.textContent = val === 'sleep' ? '기상 시간' : '완료 시간 (선택)';
       };
 
       window.deleteLogById = function (id) {
@@ -3790,6 +3907,38 @@
         renderStudyTab();
       };
 
+      window.setStudyHistorySubjectFilter = function (subId) {
+        studyHistorySubjectFilter = subId;
+        renderStudyTab();
+      };
+
+      window.setStudyHistoryTypeFilter = function (typeKey) {
+        studyHistoryTypeFilter = typeKey;
+        renderStudyTab();
+      };
+
+      window.setStudyHistorySort = function (sortKey) {
+        studyHistorySortBy = sortKey;
+        renderStudyTab();
+      };
+
+      window.jumpToCreateStudyPlanForSubject = function (subId) {
+        if (currentTab !== 'study') {
+          switchTab('study');
+        }
+        var planSubSel = document.getElementById('planSubjectSelect');
+        if (planSubSel && subId) {
+          planSubSel.value = subId;
+        }
+        updatePlanPreview();
+        var planTitleInput = document.getElementById('planTitle');
+        if (planTitleInput) {
+          planTitleInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(function () { planTitleInput.focus(); }, 200);
+        }
+        showToast('선택한 과목으로 자동 학습 계획을 바로 생성할 수 있습니다.');
+      };
+
       window.addStudyCategory = function (e) {
         e.preventDefault();
         var input = document.getElementById('newStudyCatInput');
@@ -3801,7 +3950,7 @@
         input.value = '';
         saveState();
         renderStudyTab();
-        showToast('공부 카테고리가 추가되었습니다.');
+        showToast('"' + name + '" 카테고리가 추가되었습니다.');
       };
 
       window.editStudyCategory = function (catId) {
@@ -3916,9 +4065,12 @@
           '<div class="detail-row"><span class="detail-key">메모</span><span class="detail-val">' + escapeHtml(sub.note || '-') + '</span></div>';
 
         var actionsHtml =
+          (linkedPlans.length === 0
+            ? '<button type="button" class="btn btn-primary btn-sm" onclick="closeDetailModal(); jumpToCreateStudyPlanForSubject(\'' + escapeHtml(sub.id) + '\');">+ 학습 계획 만들기</button>'
+            : '<button type="button" class="btn btn-secondary btn-sm" onclick="closeDetailModal(); jumpToCreateStudyPlanForSubject(\'' + escapeHtml(sub.id) + '\');">+ 새 계획 추가</button>') +
           '<button type="button" class="btn btn-secondary btn-sm" onclick="closeDetailModal(); toggleSubjectDropped(\'' + escapeHtml(sub.id) + '\');">' + (sub.status === 'dropped' ? '중단 해제' : '중단 체크') + '</button>' +
           '<button type="button" class="btn btn-secondary btn-sm" onclick="closeDetailModal(); editStudySubject(\'' + escapeHtml(sub.id) + '\');">수정</button>' +
-          '<button type="button" class="btn btn-primary btn-sm" onclick="closeDetailModal();">닫기</button>';
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="closeDetailModal();">닫기</button>';
 
         openDetailModal('공부 과목 상세 정보', rowsHtml, actionsHtml);
       };
@@ -4101,6 +4253,21 @@
         var slotsPainted = syncEnabled
           ? applyStudyRangeToTimeTracker(state.selectedDate, startTimeObj, endTimeObj, label, logId)
           : 0;
+
+        var matchedTodayPlanLog = null;
+        for (var plIdx = 0; plIdx < state.logs.length; plIdx++) {
+          var cand = state.logs[plIdx];
+          if (cand.planId && cand.subjectId === subId && cand.date === state.selectedDate) {
+            matchedTodayPlanLog = cand;
+            break;
+          }
+        }
+        if (matchedTodayPlanLog) {
+          matchedTodayPlanLog.minutes = (matchedTodayPlanLog.minutes || 0) + mins;
+          if (!matchedTodayPlanLog.startTime) matchedTodayPlanLog.startTime = formatHHMM(startTimeObj);
+          matchedTodayPlanLog.endTime = formatHHMM(endTimeObj);
+          matchedTodayPlanLog.memo = (matchedTodayPlanLog.memo ? matchedTodayPlanLog.memo + ' · ' : '') + '스톱워치 ' + formatMinutesKorean(matchedTodayPlanLog.minutes) + ' 기록됨';
+        }
 
         state.logs.unshift({
           id: logId,
@@ -4399,15 +4566,15 @@
             planRangeStart: cur,
             planRangeEnd: nextEnd,
             planAmount: chunkAmt,
-            title: subLabel + ' ' + title + ' (' + cur + '~' + nextEnd + unit + ')',
+            title: subLabel + ' ' + plan.title + ' (' + cur + '~' + nextEnd + unit + ')',
             date: dates[i],
             startTime: '',
             endTime: '',
             done: false,
-            minutes: 45,
+            minutes: 0,
             pages: type === 'book' ? chunkAmt : 0,
             episodes: 0,
-            memo: '자동 학습 계획 (하루 목표 ' + perDay + unit + ')'
+            memo: '자동 학습 계획 (하루 목표 ' + perDay + unit + ' · 시간은 스톱워치로 기록)'
           });
           cur = nextEnd + 1;
         }
@@ -4562,45 +4729,84 @@
         }
         document.getElementById('studyTotalBadge').textContent = '누적 ' + formatMinutesKorean(totalStudyMins);
 
-        var planHtml = '';
-        for (var p = 0; p < state.studyPlans.length; p++) {
-          var pl = state.studyPlans[p];
-          var unit = pl.type === 'book' ? 'p' : '강';
-          var total = Math.max(1, pl.endVal - pl.startVal + 1);
-          var doneAmt = Math.max(0, Math.min(total, Number(pl.completedAmount) || 0));
-          var pct = Math.min(100, Math.round((doneAmt / total) * 100));
-          var remAmt = Math.max(0, total - doneAmt);
-
-          planHtml += '<div class="item-row" style="flex-direction:column; align-items:stretch;">' +
-            '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">' +
-              '<div>' +
-                '<div class="item-title">' + escapeHtml(getSubjectLabel(pl.subjectId)) + ' · ' + escapeHtml(pl.title) + '</div>' +
-                '<div class="item-meta">' + pl.startDate + ' ~ ' + pl.endDate + ' · 완료 ' + doneAmt + '/' + total + unit + ' (' + pct + '%) · 남은 분량 ' + remAmt + unit + ' (현재 일일 목표 ' + pl.dailyTarget + unit + ')</div>' +
-              '</div>' +
-              '<div class="item-actions">' +
-                '<button type="button" class="btn btn-secondary btn-sm" onclick="editStudyPlan(\'' + escapeHtml(pl.id) + '\')">수정</button>' +
-                '<button type="button" class="btn btn-danger" onclick="deleteStudyPlan(\'' + escapeHtml(pl.id) + '\', \'' + escapeHtml(pl.title).replace(/'/g, '') + '\')">삭제</button>' +
-              '</div>' +
-            '</div>' +
-            '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;"></div></div>' +
-            '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px;">' +
-              '<span style="font-size:11px; font-weight:700;">누적 진도 입력:</span>' +
-              '<input type="number" id="planProgInput_' + escapeHtml(pl.id) + '" class="input" style="width:74px; padding:4px 7px;" min="0" max="' + total + '" value="' + doneAmt + '" />' +
-              '<span style="font-size:11px; font-weight:700;">' + unit + '</span>' +
-              '<button type="button" class="btn btn-primary btn-sm" onclick="updateStudyPlanProgress(\'' + escapeHtml(pl.id) + '\', document.getElementById(\'planProgInput_' + escapeHtml(pl.id) + '\').value)">진도 반영 &amp; 재분배</button>' +
-              '<button type="button" class="btn btn-secondary btn-sm" onclick="updateStudyPlanProgress(\'' + escapeHtml(pl.id) + '\', ' + (doneAmt + 1) + ')">+1' + unit + '</button>' +
-            '</div>' +
-          '</div>';
+        var planListBox = document.getElementById('studyPlanList');
+        if (planListBox) {
+          if (state.studyPlans.length === 0) {
+            planListBox.innerHTML = '<div class="card-sub">생성된 자동 학습 계획이 없습니다.</div>';
+          } else {
+            var planHtml = '';
+            for (var p = 0; p < state.studyPlans.length; p++) {
+              var pl = state.studyPlans[p];
+              var unit = pl.type === 'book' ? 'p' : '강';
+              var totalCnt = Math.max(1, pl.endVal - pl.startVal + 1);
+              var compCnt = Math.max(0, Math.min(totalCnt, Number(pl.completedAmount) || 0));
+              var pct = Math.min(100, Math.round((compCnt / totalCnt) * 100));
+              planHtml += '<div class="media-card">' +
+                '<div class="media-card-header">' +
+                  '<div style="flex:1;">' +
+                    '<div class="media-badge-row">' +
+                      '<span class="badge b-study">' + escapeHtml(getSubjectLabel(pl.subjectId)) + '</span>' +
+                      '<span class="badge b-count">' + compCnt + ' / ' + totalCnt + unit + ' (' + pct + '%)</span>' +
+                    '</div>' +
+                    '<div class="media-card-title">' + escapeHtml(pl.title) + '</div>' +
+                    '<div class="item-meta">' + escapeHtml(pl.startDate) + ' ~ ' + escapeHtml(pl.endDate) + ' · 일일 목표 ' + (pl.dailyTarget || 0) + unit + '</div>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;"></div></div>' +
+                '<div class="media-quick-actions">' +
+                  '<input type="number" id="planProgInput_' + escapeHtml(pl.id) + '" class="input" style="width:74px; padding:4px 6px;" min="0" max="' + totalCnt + '" value="' + compCnt + '" />' +
+                  '<button type="button" class="btn btn-primary btn-sm" onclick="updateStudyPlanProgress(\'' + escapeHtml(pl.id) + '\', document.getElementById(\'planProgInput_' + escapeHtml(pl.id) + '\').value)">진도 반영</button>' +
+                  '<button type="button" class="btn btn-secondary btn-sm" onclick="editStudyPlan(\'' + escapeHtml(pl.id) + '\')">수정</button>' +
+                  '<button type="button" class="btn btn-danger" onclick="deleteStudyPlan(\'' + escapeHtml(pl.id) + '\', \'' + escapeHtml(pl.title).replace(/'/g, '') + '\')">삭제</button>' +
+                '</div>' +
+              '</div>';
+            }
+            planListBox.innerHTML = planHtml;
+          }
         }
-        document.getElementById('studyPlanList').innerHTML = planHtml;
+
+        var histFilterSubEl = document.getElementById('studyHistorySubjectFilter');
+        if (histFilterSubEl) {
+          var filterSubOpts = '<option value="all">과목: 전체</option>';
+          for (var fs = 0; fs < state.studySubjects.length; fs++) {
+            var fSub = state.studySubjects[fs];
+            filterSubOpts += '<option value="' + escapeHtml(fSub.id) + '"' + (studyHistorySubjectFilter === fSub.id ? ' selected' : '') + '>' + escapeHtml(getStudyCategoryName(fSub.categoryId)) + ' · ' + escapeHtml(fSub.name) + '</option>';
+          }
+          histFilterSubEl.innerHTML = filterSubOpts;
+        }
+
+        var filteredStudyLogs = allStudyLogs.filter(function (lg) {
+          if (studyHistorySubjectFilter !== 'all' && lg.subjectId !== studyHistorySubjectFilter) return false;
+          if (studyHistoryTypeFilter === 'plan' && !lg.planId) return false;
+          if (studyHistoryTypeFilter === 'stopwatch' && lg.planId) return false;
+          return true;
+        });
+
+        if (studyHistorySortBy === 'dateAsc') {
+          filteredStudyLogs.sort(function (a, b) {
+            return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0);
+          });
+        } else if (studyHistorySortBy === 'minsDesc') {
+          filteredStudyLogs.sort(function (a, b) {
+            return (b.minutes || 0) - (a.minutes || 0);
+          });
+        } else if (studyHistorySortBy === 'minsAsc') {
+          filteredStudyLogs.sort(function (a, b) {
+            return (a.minutes || 0) - (b.minutes || 0);
+          });
+        } else {
+          filteredStudyLogs.sort(function (a, b) {
+            return a.date > b.date ? -1 : (a.date < b.date ? 1 : 0);
+          });
+        }
 
         var histBox = document.getElementById('studyHistoryList');
-        if (allStudyLogs.length === 0) {
-          histBox.innerHTML = '<div class="card-sub">아직 기록된 공부 내역이 없습니다.</div>';
+        if (filteredStudyLogs.length === 0) {
+          histBox.innerHTML = '<div class="card-sub">조건에 맞는 공부 내역이 없습니다.</div>';
         } else {
           var histHtml = '';
-          for (var h = 0; h < Math.min(15, allStudyLogs.length); h++) {
-            histHtml += buildLogRowHtml(allStudyLogs[h]);
+          for (var h = 0; h < Math.min(30, filteredStudyLogs.length); h++) {
+            histHtml += buildLogRowHtml(filteredStudyLogs[h]);
           }
           histBox.innerHTML = histHtml;
         }
@@ -4711,6 +4917,7 @@
           endTime: wake,
           bedTime: bed,
           wakeTime: wake,
+          condition: Number(cond) || 4,
           done: true,
           minutes: mins,
           pages: 0,
@@ -5593,6 +5800,7 @@
         renderDramaTab();
       }
 
+      window.updatePlanPreview = updatePlanPreview;
       loadState();
       applyTheme();
       document.getElementById('planStartDate').value = state.selectedDate;
