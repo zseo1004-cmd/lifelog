@@ -1,6 +1,6 @@
 // 오프라인 지원 서비스 워커
 // 앱 파일을 수정해서 다시 올릴 때는 아래 버전 숫자를 올려주세요 (v1 -> v2)
-const CACHE = 'lifelog-v1';
+const CACHE = 'lifelog-v2';
 const ASSETS = [
   './',
   './index.html',
