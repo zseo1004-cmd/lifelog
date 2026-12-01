@@ -1,6 +1,6 @@
 // 오프라인 지원 서비스 워커
 // 앱 파일을 수정해서 다시 올릴 때는 아래 버전 숫자를 올려주세요 (v1 -> v2)
-const CACHE = 'lifelog-v3';
+const CACHE = 'lifelog-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -12,7 +12,7 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(ASSETS.map((u) => fetch(new Request(u, { cache: 'reload' })).then((r) => { if (!r.ok) throw new Error(u); return c.put(u, r); })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

@@ -2252,6 +2252,8 @@
       var timerSeconds = 0;
       var timerStartAt = null;
       var timerStatus = 'idle';
+      var timerRunSince = 0;
+      var timerBaseSeconds = 0;
 
       var pendingConfirmCallback = null;
       var pendingEditCallback = null;
@@ -3714,21 +3716,38 @@
       };
 
       window.syncTimeTrackerToLogs = function () {
+        var TT_MEMO = '10분 단위 타임트래커 합산';
+        /* 이전에 이 버튼으로 만든 합산 기록은 지우고 다시 계산 (누를 때마다 중복 생성되는 것 방지) */
+        var removedIds = {};
+        state.logs = state.logs.filter(function (l) {
+          if (l.date === state.selectedDate && l.memo === TT_MEMO) { removedIds[l.id] = true; return false; }
+          return true;
+        });
+        var existingIds = {};
+        for (var li = 0; li < state.logs.length; li++) existingIds[state.logs[li].id] = true;
+
         var slots = getSlotsForDate(state.selectedDate);
         var counts = {};
         var firstSlotByCat = {};
         var lastSlotByCat = {};
+        var slotIdxByCat = {};
         for (var i = 0; i < 144; i++) {
           if (slots[i] && slots[i].cat) {
+            /* 이미 다른 기록과 연결된 칸은 제외 (그 기록에서 이미 집계됨) */
+            if (slots[i].logId && existingIds[slots[i].logId]) continue;
             var c = slots[i].cat;
             counts[c] = (counts[c] || 0) + 1;
+            if (!slotIdxByCat[c]) slotIdxByCat[c] = [];
+            slotIdxByCat[c].push(i);
             if (typeof firstSlotByCat[c] !== 'number') firstSlotByCat[c] = i;
             lastSlotByCat[c] = i;
           }
         }
         var keys = Object.keys(counts);
         if (keys.length === 0) {
-          showToast('색칠된 10분 블록이 없습니다.');
+          saveState();
+          renderAll();
+          showToast('새로 반영할 직접 색칠한 블록이 없습니다. (이미 기록과 연결된 칸은 제외됩니다)');
           return;
         }
         for (var k = 0; k < keys.length; k++) {
@@ -3740,9 +3759,10 @@
           var eIdx = lastSlotByCat[catKey] + 1;
           var stStr = String(Math.floor((sIdx * 10) / 60)).padStart(2, '0') + ':' + String((sIdx * 10) % 60).padStart(2, '0');
           var etStr = String(Math.floor(((eIdx * 10) % 1440) / 60)).padStart(2, '0') + ':' + String((eIdx * 10) % 60).padStart(2, '0');
+          var newId = uid('tt');
 
           state.logs.unshift({
-            id: uid('tt'),
+            id: newId,
             category: targetCat,
             title: '타임트래커 ' + label + ' (' + formatMinutesKorean(mins) + ')',
             date: state.selectedDate,
@@ -3752,8 +3772,11 @@
             minutes: mins,
             pages: 0,
             episodes: 0,
-            memo: '10분 단위 타임트래커 합산'
+            memo: TT_MEMO
           });
+          /* 칸과 기록을 연결해 두면 다시 눌러도 중복되지 않음 */
+          var idxList = slotIdxByCat[catKey];
+          for (var q = 0; q < idxList.length; q++) slots[idxList[q]].logId = newId;
         }
         saveState();
         renderAll();
@@ -4177,14 +4200,30 @@
         if (timerInterval) return;
         if (!timerStartAt) timerStartAt = new Date();
         timerStatus = 'running';
+        timerBaseSeconds = timerSeconds;
+        timerRunSince = Date.now();
         syncTimerUiFields();
         timerInterval = setInterval(function () {
-          timerSeconds += 1;
+          refreshTimerSeconds();
           syncTimerUiFields();
         }, 1000);
       };
 
+      /* 실제 경과 시간 기준으로 계산 (화면이 꺼져 타이머가 멈춰 있던 시간도 반영) */
+      function refreshTimerSeconds() {
+        if (timerInterval && timerRunSince) {
+          timerSeconds = timerBaseSeconds + Math.max(0, Math.floor((Date.now() - timerRunSince) / 1000));
+        }
+      }
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && timerInterval) {
+          refreshTimerSeconds();
+          syncTimerUiFields();
+        }
+      });
+
       window.pauseStudyTimer = function () {
+        refreshTimerSeconds();
         if (timerInterval) {
           clearInterval(timerInterval);
           timerInterval = null;
@@ -4208,6 +4247,8 @@
         var m = Math.max(0, Number(document.getElementById('editTimerMins').value) || 0);
         var s = Math.max(0, Math.min(59, Number(document.getElementById('editTimerSecs').value) || 0));
         timerSeconds = m * 60 + s;
+        timerBaseSeconds = timerSeconds;
+        timerRunSince = Date.now();
         if (timerSeconds > 0 && !timerStartAt) {
           timerStartAt = new Date(Date.now() - timerSeconds * 1000);
           if (timerStatus === 'idle') timerStatus = 'paused';
@@ -4232,6 +4273,7 @@
       }
 
       window.saveTimerStudyLog = function () {
+        refreshTimerSeconds();
         if (timerSeconds <= 0) {
           showToast('측정된 시간이 없습니다. 시작 후 저장해주세요.');
           return;
@@ -4263,10 +4305,8 @@
           }
         }
         if (matchedTodayPlanLog) {
-          matchedTodayPlanLog.minutes = (matchedTodayPlanLog.minutes || 0) + mins;
-          if (!matchedTodayPlanLog.startTime) matchedTodayPlanLog.startTime = formatHHMM(startTimeObj);
-          matchedTodayPlanLog.endTime = formatHHMM(endTimeObj);
-          matchedTodayPlanLog.memo = (matchedTodayPlanLog.memo ? matchedTodayPlanLog.memo + ' · ' : '') + '스톱워치 ' + formatMinutesKorean(matchedTodayPlanLog.minutes) + ' 기록됨';
+          /* 시간은 아래에서 만드는 공부 기록 1건에만 저장 (계획 항목에도 더하면 통계가 이중 집계됨) */
+          matchedTodayPlanLog.memo = (matchedTodayPlanLog.memo ? matchedTodayPlanLog.memo + ' · ' : '') + '스톱워치 ' + formatMinutesKorean(mins) + ' 기록됨';
         }
 
         state.logs.unshift({
@@ -4566,7 +4606,7 @@
             planRangeStart: cur,
             planRangeEnd: nextEnd,
             planAmount: chunkAmt,
-            title: subLabel + ' ' + plan.title + ' (' + cur + '~' + nextEnd + unit + ')',
+            title: subLabel + ' ' + title + ' (' + cur + '~' + nextEnd + unit + ')',
             date: dates[i],
             startTime: '',
             endTime: '',
