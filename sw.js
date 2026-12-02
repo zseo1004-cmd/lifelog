@@ -1,6 +1,6 @@
 // 오프라인 지원 서비스 워커
 // 앱 파일을 수정해서 다시 올릴 때는 아래 버전 숫자를 올려주세요 (v1 -> v2)
-const CACHE = 'lifelog-v7';
+const CACHE = 'lifelog-v8';
 const ASSETS = [
   './',
   './index.html',
@@ -42,6 +42,17 @@ self.addEventListener('fetch', (e) => {
         return res;
       }).catch(() => hit);
       return hit || net;
+    })
+  );
+});
+
+// 알림을 누르면 앱을 열거나 이미 열린 앱으로 이동
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      if (list.length) return list[0].focus();
+      return self.clients.openWindow('./');
     })
   );
 });

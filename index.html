@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>(function(){try{var m=(JSON.parse(localStorage.getItem('lifelog_v16'))||{}).themeMode||'auto';var d=m==='dark'||(m==='auto'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');var t=document.querySelector('meta[name="theme-color"]');if(t)t.setAttribute('content',d?'#0b1120':'#2563eb');}catch(e){}})();</script>
   <meta name="theme-color" content="#2563eb" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" href="icons/icon-192.png" />
@@ -34,7 +36,7 @@
       --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.16);
     }
 
-    body[data-theme="dark"] {
+    html[data-theme="dark"], body[data-theme="dark"] {
       --bg-page: #0b1120;
       --bg-card: #151f32;
       --bg-subtle: #1e293b;
@@ -1189,6 +1191,18 @@
     .hb-stats { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: var(--text-sub); font-weight: 700; }
     .hb-btns { display: flex; gap: 6px; margin-left: auto; }
     .hb-empty { text-align: center; color: var(--text-muted); font-size: 13px; padding: 14px 0; }
+      html[data-theme="dark"] { color-scheme: dark; }
+    html[data-theme="light"] { color-scheme: light; }
+    body { min-height: 100vh; min-height: 100dvh; }
+    .kpi-card[data-go] { cursor: pointer; -webkit-tap-highlight-color: transparent; transition: transform .08s; }
+    .kpi-card[data-go]:active { transform: scale(.97); }
+    .hb-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 10px; }
+    .hb-cal-h { text-align: center; font-size: 11px; font-weight: 700; color: var(--text-muted); padding: 2px 0; }
+    .hb-cal-d { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 46px; border: 1px solid var(--border); border-radius: 9px; background: var(--bg-card); color: var(--text-main); font-size: 12px; padding: 2px; cursor: pointer; line-height: 1.2; }
+    .hb-cal-d span { font-size: 10px; font-weight: 700; }
+    .hb-cal-d.today { box-shadow: 0 0 0 2px var(--primary-border); }
+    .hb-cal-d.pick { outline: 2px solid var(--primary); }
+    .hb-cal-d.off { opacity: .35; cursor: default; }
   </style>
 </head>
 <body data-theme="light">
@@ -1207,6 +1221,7 @@
             <button type="button" class="theme-btn" data-theme-mode="dark" onclick="setThemeMode('dark')">다크</button>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" onclick="exportBackup()">백업</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="exportExcel()">엑셀</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('importFile').click()">복원</button>
           <button type="button" class="btn btn-danger" onclick="requestResetAllData()">초기화</button>
           <input type="file" id="importFile" accept=".json" style="display:none;" onchange="importBackup(event)" />
@@ -1255,6 +1270,7 @@
         </div>
 
         <div id="todayAnnivBanner" data-secs="summary"></div>
+        <div id="todayImportantBanner" data-secs="summary"></div>
         <div class="kpi-grid">
           <div class="kpi-card">
             <div class="kpi-label">할 일 완료율</div>
@@ -1290,7 +1306,7 @@
           <div class="grid-2">
             <div>
               <label class="field-label">영역 분류</label>
-              <select id="quickCategory" class="select" onchange="toggleQuickCategoryFields()">
+              <select id="quickCategory" class="select" onchange="toggleQuickCategoryFields(); toggleQuickTodoBox()">
                 <option value="todo">할 일</option>
                 <option value="work">근무</option>
                 <option value="schedule">일정</option>
@@ -1331,6 +1347,11 @@
             </div>
           </div>
 
+          <div id="quickTodoBox" class="grid-2">
+            <div><label class="field-label">우선순위</label><select id="quickPriority" class="select"><option value="high">⭐ 중요</option><option value="normal" selected>보통</option><option value="low">낮음</option></select></div>
+            <div><label class="field-label">🔔 알림 시각 (선택)</label><input type="time" id="quickRemind" class="input" /></div>
+            <div style="grid-column:1/-1;"><button type="button" class="btn btn-secondary btn-sm" onclick="enableNotifications()">🔔 알림 허용하기</button> <span class="item-meta">알림은 앱이 열려 있거나 백그라운드에 있을 때 울려요.</span></div>
+          </div>
           <div id="quickTimeRangeHint" class="item-meta">시작 시간과 완료 시간을 입력하면 소요 시간과 타임트래커 구간이 자동 계산됩니다.</div>
 
           <!-- 일정 선택 시 나타나는 예약 vs 실제 상세 입력 -->
@@ -1436,6 +1457,7 @@
           <button type="button" class="chip-btn" data-filter="reading" onclick="setTodayFilter('reading')">독서</button>
           <button type="button" class="chip-btn" data-filter="drama" onclick="setTodayFilter('drama')">드라마</button>
         </div>
+        <div style="display:flex; justify-content:flex-end; margin:4px 0 8px;"><select id="todaySortSelect" class="select" style="width:auto;" onchange="setTodaySort(this.value)"><option value="time">기본 순서</option><option value="priority">우선순위순 (중요한 할 일 먼저)</option></select></div>
         <div id="todayLogList"></div>
       </div>
     </section>
@@ -2068,6 +2090,19 @@
         <div id="habitWeekList"></div>
       </div>
       <div class="card">
+        <div class="card-header"><h3 class="card-title">🗓 월간 기록</h3>
+          <div style="display:flex; align-items:center; gap:6px;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="habitMonthShift(-1)">‹</button>
+            <b id="habitMonthTitle" style="font-size:13px;"></b>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="habitMonthShift(1)">›</button>
+          </div>
+        </div>
+        <select id="habitMonthSel" class="select" onchange="renderHabitMonth()"><option value="all">전체 습관 달성률</option></select>
+        <div class="hb-cal" id="habitMonthGrid"></div>
+        <div class="hb-stats" id="habitMonthStats"></div>
+        <div id="habitMonthDetail"></div>
+      </div>
+      <div class="card">
         <h3 class="card-title">새 습관 추가</h3>
         <div class="chip-row" id="habitPresetRow" style="margin-bottom:10px;"></div>
         <form onsubmit="addHabit(event)">
@@ -2551,6 +2586,7 @@
         if (parsed.timeTracker && typeof parsed.timeTracker === 'object') state.timeTracker = parsed.timeTracker;
         if (Array.isArray(parsed.habits)) state.habits = parsed.habits;
         if (Array.isArray(parsed.anniversaries)) state.anniversaries = parsed.anniversaries;
+        if (parsed.digestDate) state.digestDate = parsed.digestDate;
         if (parsed.habitChecks && typeof parsed.habitChecks === 'object') state.habitChecks = parsed.habitChecks;
         if (Array.isArray(parsed.books)) {
           state.books = parsed.books.map(function (b) {
@@ -2618,7 +2654,11 @@
       }
 
       function applyTheme() {
-        document.body.setAttribute('data-theme', resolveEffectiveTheme());
+        var eff = resolveEffectiveTheme();
+        document.body.setAttribute('data-theme', eff);
+        document.documentElement.setAttribute('data-theme', eff);
+        var tcm = document.querySelector('meta[name="theme-color"]');
+        if (tcm) tcm.setAttribute('content', eff === 'dark' ? '#0b1120' : '#2563eb');
         var btns = document.querySelectorAll('.theme-btn');
         for (var i = 0; i < btns.length; i++) {
           btns[i].classList.toggle('active', btns[i].getAttribute('data-theme-mode') === state.themeMode);
@@ -3231,7 +3271,10 @@
           episodes: 0,
           memo: finalMemo,
           rawMemo: memo,
-          scheduleMeta: scheduleMeta
+          scheduleMeta: scheduleMeta,
+          priority: cat === 'todo' ? document.getElementById('quickPriority').value : '',
+          remind: cat === 'todo' ? (document.getElementById('quickRemind').value || '') : '',
+          reminded: false
         };
 
         var painted = 0;
@@ -3249,6 +3292,8 @@
         document.getElementById('quickEndTime').value = '';
         document.getElementById('quickDurationMins').value = '0';
         document.getElementById('quickMemo').value = '';
+        document.getElementById('quickPriority').value = 'normal';
+        document.getElementById('quickRemind').value = '';
         document.getElementById('quickStartDone').checked = false;
         if (cat === 'schedule') {
           document.getElementById('quickScheduleTimeNote').value = '';
@@ -3395,6 +3440,8 @@
               '<button type="button" class="btn btn-secondary btn-sm" style="padding:7px 10px;" onclick="openClockPickerModal(\'editLog\')">⏱ 시계 입력</button>' +
             '</div>' +
           '</div>' +
+          '<div class="modal-form-group"><label class="field-label">우선순위 (할 일일 때)</label><select id="edLogPriority" class="select"><option value="high"' + (target.priority === 'high' ? ' selected' : '') + '>⭐ 중요</option><option value="normal"' + ((target.priority || 'normal') === 'normal' ? ' selected' : '') + '>보통</option><option value="low"' + (target.priority === 'low' ? ' selected' : '') + '>낮음</option></select></div>' +
+          '<div class="modal-form-group"><label class="field-label">🔔 알림 시각 (할 일일 때, 선택)</label><input type="time" id="edLogRemind" class="input" value="' + escapeHtml(target.remind || '') + '" /></div>' +
           '<div class="modal-form-group"><label class="field-label">메모 (선택)</label><input type="text" id="edLogMemo" class="input" value="' + escapeHtml(baseMemoVal) + '" /></div>' +
           '<div class="modal-form-group"><label style="display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer;"><input type="checkbox" id="edLogSyncTt" checked /><span>저장 시 타임트래커에도 시간 반영</span></label></div>';
 
@@ -3415,6 +3462,12 @@
           target.minutes = mVal;
           var rawMemo = document.getElementById('edLogMemo').value.trim();
           target.rawMemo = rawMemo;
+          if (nextCat === 'todo') {
+            target.priority = document.getElementById('edLogPriority').value;
+            var nr = document.getElementById('edLogRemind').value || '';
+            if (nr !== (target.remind || '')) target.reminded = false;
+            target.remind = nr;
+          } else { target.priority = ''; target.remind = ''; }
 
           if (nextCat === 'sleep') {
             var condVal = Number(document.getElementById('edSleepCondition').value) || 4;
@@ -3578,6 +3631,9 @@
               '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">' +
                 '<span class="badge ' + getCategoryBadgeClass(item.category) + '">' + escapeHtml(getCategoryLabel(item.category)) + '</span>' +
                 (hasActual ? '<span class="badge b-actual-tag">실제 기록됨</span>' : '') +
+                (item.category === 'todo' && item.priority === 'high' ? '<span class="badge" style="background:#dc2626; color:#fff;">⭐ 중요</span>' : '') +
+                (item.category === 'todo' && item.priority === 'low' ? '<span class="badge b-actual-tag">낮음</span>' : '') +
+                (item.remind ? '<span class="badge b-actual-tag">🔔 ' + escapeHtml(item.remind) + '</span>' : '') +
                 '<span class="item-title' + (item.done ? ' done' : '') + '">' + escapeHtml(item.title) + '</span>' +
               '</div>' +
               '<div class="item-meta">' + escapeHtml(metaParts.join(' · ')) + '</div>' +
@@ -3624,6 +3680,7 @@
           ? dayLogs
           : dayLogs.filter(function (l) { return l.category === todayFilter; });
 
+        if (todaySortBy === 'priority') filtered = filtered.slice().sort(function (a, b) { return prioRank(a) - prioRank(b); });
         document.getElementById('todayLogCount').textContent = '총 ' + filtered.length + '건';
         var listBox = document.getElementById('todayLogList');
         if (filtered.length === 0) {
@@ -6000,6 +6057,7 @@
         renderDramaTab();
         renderHabitTab();
         renderAnnivTab();
+        renderImportantBanner();
       }
 
 
@@ -6063,6 +6121,7 @@
         saveState();
         renderHabitTab();
       };
+      window.renderHabitMonth = function () { renderHabitMonth(); };
       function renderHabitTab() {
         var list = document.getElementById('habitTodayList');
         if (!list) return;
@@ -6097,6 +6156,7 @@
         }
         document.getElementById('habitWeekList').innerHTML = wk || '<div class="hb-empty">등록된 습관이 없어요.</div>';
 
+        renderHabitMonth();
         var pr = document.getElementById('habitPresetRow');
         if (pr && !pr.innerHTML) {
           var ph = '';
@@ -6321,6 +6381,7 @@
         sleep: { def: 'form', tabs: [['form', '😴 기록'], ['trend', '📈 추이']], cards: ['form', 'trend'] },
         reading: { def: 'list', tabs: [['list', '📚 서재'], ['form', '➕ 추가']], cards: ['form', 'list'] },
         drama: { def: 'list', tabs: [['list', '🎬 목록'], ['form', '➕ 추가'], ['wish', '⭐ 볼 예정']], cards: ['form', 'list', 'wish'] },
+        habit: { def: 'today', tabs: [['today', '📋 오늘'], ['week', '📊 주간'], ['month', '🗓 월간'], ['add', '➕ 추가']], cards: ['today', 'week', 'month', 'add'] },
         anniv: { def: 'list', tabs: [['list', '🎉 일정'], ['form', '➕ 추가']], cards: ['list', 'form'] }
       };
       var subTabState = {};
@@ -6423,6 +6484,274 @@
       }
 
       initSubTabs();
+      /* =====================================================================
+         17. 오늘 요약 바로가기 / 우선순위 정렬 / 중요 알림 / 습관 월간 캘린더 / 엑셀 내보내기
+         ===================================================================== */
+      /* ---- 오늘 요약 카드 → 해당 탭 이동 ---- */
+      var KPI_LINKS = {
+        kpiTodo: ['today', 'todo'], kpiWork: ['today', 'work'], kpiStudy: ['tab', 'study'], kpiWorkout: ['tab', 'workout'],
+        kpiSleep: ['tab', 'sleep'], kpiReading: ['tab', 'reading'], kpiDrama: ['tab', 'drama']
+      };
+      window.goFromKpi = function (id) {
+        var t = KPI_LINKS[id];
+        if (!t) return;
+        if (t[0] === 'today') { setTodayFilter(t[1]); setSubTab('today', 'timeline'); } else { switchTab(t[1]); window.scrollTo(0, 0); }
+      };
+      function initKpiLinks() {
+        Object.keys(KPI_LINKS).forEach(function (id) {
+          var el = document.getElementById(id), card = el && el.closest('.kpi-card');
+          if (!card) return;
+          card.setAttribute('data-go', id); card.setAttribute('role', 'button'); card.setAttribute('tabindex', '0');
+          card.addEventListener('click', function () { goFromKpi(id); });
+        });
+      }
+
+      /* ---- 할 일 우선순위 ---- */
+      var todaySortBy = 'time';
+      window.setTodaySort = function (v) { todaySortBy = v; renderTodayTab(); };
+      window.toggleQuickTodoBox = function () {
+        var b = document.getElementById('quickTodoBox');
+        if (b) b.style.display = document.getElementById('quickCategory').value === 'todo' ? '' : 'none';
+      };
+      function prioRank(l) {
+        return (l.done ? 10 : 0) + (l.category === 'todo' ? ({ high: 0, normal: 1, low: 2 }[l.priority || 'normal']) : 3);
+      }
+
+      /* ---- 알림 (앱이 열려 있거나 백그라운드에 있을 때 동작) ---- */
+      window.enableNotifications = function () {
+        if (!('Notification' in window)) { showToast('이 브라우저는 알림을 지원하지 않아요.'); return; }
+        Notification.requestPermission().then(function (r) {
+          showToast(r === 'granted' ? '알림이 켜졌어요. 앱을 열어두면 중요한 할 일을 알려드려요.' : '알림이 허용되지 않았어요. 기기 설정에서 허용해주세요.');
+          renderImportantBanner();
+        });
+      };
+      function fireNotify(title, body, tag) {
+        showToast('🔔 ' + title + (body ? ' · ' + body : ''));
+        try {
+          if (!('Notification' in window) || Notification.permission !== 'granted') return;
+          var opt = { body: body || '', icon: 'icons/icon-192.png', tag: tag };
+          if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+            navigator.serviceWorker.getRegistration().then(function (reg) { if (reg && reg.showNotification) reg.showNotification(title, opt); else new Notification(title, opt); }).catch(function () { new Notification(title, opt); });
+          } else { new Notification(title, opt); }
+        } catch (err) {}
+      }
+      window.checkReminders = function () {
+        var n = new Date(), today = realTodayISO(), hhmm = String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'), changed = false, high = [];
+        state.logs.forEach(function (l) {
+          if (l.category !== 'todo' || l.done || l.date !== today) return;
+          if (l.priority === 'high') high.push(l);
+          if (l.remind && !l.reminded && hhmm >= l.remind) { l.reminded = true; changed = true; fireNotify((l.priority === 'high' ? '⭐ 중요 · ' : '') + l.title, '설정한 알림 시각 ' + l.remind, 'todo-' + l.id); }
+        });
+        if (high.length && state.digestDate !== today && hhmm >= '08:00') {
+          state.digestDate = today; changed = true;
+          fireNotify('중요한 할 일 ' + high.length + '개가 남아 있어요', high.slice(0, 3).map(function (l) { return l.title; }).join(', '), 'digest-' + today);
+        }
+        if (changed) saveState();
+      };
+      function renderImportantBanner() {
+        var bn = document.getElementById('todayImportantBanner');
+        if (!bn) return;
+        var today = realTodayISO(), high = state.logs.filter(function (l) { return l.category === 'todo' && !l.done && l.priority === 'high' && l.date === today; });
+        var canAsk = ('Notification' in window) && Notification.permission !== 'granted';
+        if (!high.length && !canAsk) { bn.innerHTML = ''; bn.style.display = 'none'; return; }
+        bn.style.display = '';
+        bn.innerHTML = '<div style="margin-bottom:12px; padding:10px; border:1px solid var(--border); border-radius:12px; background:var(--bg-subtle);">' +
+          (high.length ? '<div style="font-weight:800; margin-bottom:4px;">⭐ 오늘 중요한 할 일 ' + high.length + '개 남음</div><div class="item-meta" style="margin-bottom:6px;">' + high.slice(0, 4).map(function (l) { return escapeHtml(l.title); }).join(' · ') + '</div>' : '<div class="item-meta" style="margin-bottom:6px;">중요한 할 일과 알림 시각을 설정하면 알려드려요.</div>') +
+          (canAsk ? '<button type="button" class="btn btn-secondary btn-sm" onclick="enableNotifications()">🔔 알림 켜기</button>' : '') + '</div>';
+      }
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) window.checkReminders(); });
+      setInterval(function () { window.checkReminders(); renderImportantBanner(); }, 30000);
+
+      /* ---- 습관 월간 캘린더 ---- */
+      var hbMonth = null, hbMonthPickDate = null;
+      window.habitMonthShift = function (d) {
+        hbMonth.m += d;
+        if (hbMonth.m < 0) { hbMonth.m = 11; hbMonth.y--; } else if (hbMonth.m > 11) { hbMonth.m = 0; hbMonth.y++; }
+        hbMonthPickDate = null; renderHabitMonth();
+      };
+      window.habitMonthPick = function (iso) { hbMonthPickDate = iso; renderHabitMonth(); };
+      function renderHabitMonth() {
+        var grid = document.getElementById('habitMonthGrid');
+        if (!grid) return;
+        if (!hbMonth) { var sp = state.selectedDate.split('-'); hbMonth = { y: +sp[0], m: +sp[1] - 1 }; }
+        var sel = document.getElementById('habitMonthSel'), cur = sel.value || 'all';
+        sel.innerHTML = '<option value="all">전체 습관 달성률</option>' + state.habits.map(function (h) { return '<option value="' + escapeHtml(h.id) + '">' + escapeHtml((h.emoji || '') + ' ' + h.name) + '</option>'; }).join('');
+        if (cur !== 'all' && !state.habits.some(function (h) { return h.id === cur; })) cur = 'all';
+        sel.value = cur;
+        document.getElementById('habitMonthTitle').textContent = hbMonth.y + '년 ' + (hbMonth.m + 1) + '월';
+        var one = cur === 'all' ? null : state.habits.filter(function (h) { return h.id === cur; })[0];
+        var first = new Date(hbMonth.y, hbMonth.m, 1).getDay(), dim = new Date(hbMonth.y, hbMonth.m + 1, 0).getDate(), today = realTodayISO();
+        var html = '', i, sumRatio = 0, daysWithSched = 0, fullDays = 0, doneDays = 0, schedDays = 0;
+        for (i = 0; i < 7; i++) html += '<div class="hb-cal-h">' + HB_DAYS[i] + '</div>';
+        for (i = 0; i < first; i++) html += '<div></div>';
+        for (var d = 1; d <= dim; d++) {
+          var iso = hbMonth.y + '-' + String(hbMonth.m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0'), cls = 'hb-cal-d' + (iso === today ? ' today' : '') + (iso === hbMonthPickDate ? ' pick' : ''), st = '', inner = '<b>' + d + '</b>';
+          if (one) {
+            var on = hbScheduled(one, iso), dn = hbDone(one, iso);
+            if (on && iso <= today) schedDays++;
+            if (on && dn) doneDays++;
+            if (!on) cls += ' off';
+            if (dn) { st = 'background:' + one.color + ';border-color:' + one.color + ';color:#fff;'; inner += '<span>✓</span>'; }
+            html += '<button type="button" class="' + cls + '" style="' + st + '"' + (on ? ' onclick="toggleHabit(\'' + escapeHtml(one.id) + '\',\'' + iso + '\')"' : ' disabled') + '>' + inner + '</button>';
+          } else {
+            var sc = state.habits.filter(function (h) { return hbScheduled(h, iso); }), dc = sc.filter(function (h) { return hbDone(h, iso); }).length;
+            if (sc.length) { var r = dc / sc.length; if (iso <= today) { sumRatio += r; daysWithSched++; if (r === 1) fullDays++; } if (dc) { st = 'background:rgba(37,99,235,' + (0.18 + 0.72 * r).toFixed(2) + ');' + (r > 0.5 ? 'color:#fff;' : ''); } inner += '<span>' + dc + '/' + sc.length + '</span>'; }
+            html += '<button type="button" class="' + cls + '" style="' + st + '" onclick="habitMonthPick(\'' + iso + '\')">' + inner + '</button>';
+          }
+        }
+        grid.innerHTML = html;
+        var stats = '';
+        if (one) stats = '<span>📅 이달 실천일 ' + doneDays + '/' + schedDays + '일 (오늘까지)</span><span>📈 ' + (schedDays ? Math.min(100, Math.round(doneDays / schedDays * 100)) : 0) + '%</span>';
+        else stats = '<span>📈 이달 평균 달성률 ' + (daysWithSched ? Math.round(sumRatio / daysWithSched * 100) : 0) + '%</span><span>🏆 모두 달성한 날 ' + fullDays + '일</span>';
+        document.getElementById('habitMonthStats').innerHTML = stats;
+        var det = document.getElementById('habitMonthDetail');
+        if (!one && hbMonthPickDate) {
+          var rows = state.habits.filter(function (h) { return hbScheduled(h, hbMonthPickDate); });
+          det.innerHTML = '<div class="field-label" style="margin:10px 0 4px;">' + hbMonthPickDate + '</div>' + (rows.length ? rows.map(function (h) { return '<div class="hb-meta" style="font-size:13px;">' + (hbDone(h, hbMonthPickDate) ? '✅' : '⬜') + ' ' + escapeHtml((h.emoji || '') + ' ' + h.name) + '</div>'; }).join('') : '<div class="hb-meta">이 날 실천할 습관이 없어요.</div>');
+        } else det.innerHTML = '';
+      }
+
+      /* ---- 엑셀(.xlsx) 내보내기 : 외부 라이브러리 없이 직접 생성 ---- */
+      var CRC_TABLE = null;
+      function crc32(b) {
+        if (!CRC_TABLE) { CRC_TABLE = []; for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC_TABLE[n] = c >>> 0; } }
+        var crc = 0xFFFFFFFF;
+        for (var i = 0; i < b.length; i++) crc = CRC_TABLE[(crc ^ b[i]) & 0xFF] ^ (crc >>> 8);
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+      }
+      function zipStore(files) {
+        var enc = new TextEncoder(), parts = [], central = [], offset = 0;
+        files.forEach(function (f) {
+          var name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+          var lh = new DataView(new ArrayBuffer(30));
+          lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(12, 0x21, true);
+          lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
+          parts.push(new Uint8Array(lh.buffer), name, data);
+          var ch = new DataView(new ArrayBuffer(46));
+          ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(14, 0x21, true);
+          ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, offset, true);
+          central.push(new Uint8Array(ch.buffer), name);
+          offset += 30 + name.length + data.length;
+        });
+        var csize = 0; central.forEach(function (c) { csize += c.length; });
+        var end = new DataView(new ArrayBuffer(22));
+        end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, csize, true); end.setUint32(16, offset, true);
+        return new Blob(parts.concat(central, [new Uint8Array(end.buffer)]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      }
+      function xEsc(v) { return String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+      function xCol(n) { var s = ''; n++; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+      function sheetXml(rows) {
+        var widths = [], body = '';
+        rows.forEach(function (r, ri) {
+          body += '<row r="' + (ri + 1) + '">';
+          r.forEach(function (v, ci) {
+            if (v === null || v === undefined || v === '') return;
+            var ref = xCol(ci) + (ri + 1), str = String(v), len = str.length * (/[^\x00-\x7f]/.test(str) ? 2 : 1);
+            widths[ci] = Math.max(widths[ci] || 8, Math.min(60, len + 2));
+            var st = ri === 0 ? ' s="1"' : '';
+            if (typeof v === 'number' && isFinite(v)) body += '<c r="' + ref + '"' + st + '><v>' + v + '</v></c>';
+            else body += '<c r="' + ref + '"' + st + ' t="inlineStr"><is><t xml:space="preserve">' + xEsc(str) + '</t></is></c>';
+          });
+          body += '</row>';
+        });
+        var cols = '';
+        for (var i = 0; i < widths.length; i++) if (widths[i]) cols += '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + widths[i] + '" customWidth="1"/>';
+        return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>' + (cols ? '<cols>' + cols + '</cols>' : '') + '<sheetData>' + body + '</sheetData></worksheet>';
+      }
+      function buildXlsx(sheets) {
+        var NS = 'http://schemas.openxmlformats.org/', files = [], i;
+        var ct = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="' + NS + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>';
+        var wb = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="' + NS + 'spreadsheetml/2006/main" xmlns:r="' + NS + 'officeDocument/2006/relationships"><sheets>';
+        var rels = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="' + NS + 'package/2006/relationships">';
+        for (i = 0; i < sheets.length; i++) {
+          ct += '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+          wb += '<sheet name="' + xEsc(sheets[i].name.replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 31)) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>';
+          rels += '<Relationship Id="rId' + (i + 1) + '" Type="' + NS + 'officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>';
+          files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: sheetXml(sheets[i].rows) });
+        }
+        rels += '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + NS + 'officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>';
+        files.unshift({ name: '[Content_Types].xml', text: ct + '</Types>' });
+        files.push({ name: '_rels/.rels', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="' + NS + 'package/2006/relationships"><Relationship Id="rId1" Type="' + NS + 'officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' });
+        files.push({ name: 'xl/workbook.xml', text: wb + '</sheets></workbook>' });
+        files.push({ name: 'xl/_rels/workbook.xml.rels', text: rels });
+        files.push({ name: 'xl/styles.xml', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="' + NS + 'spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' });
+        return zipStore(files);
+      }
+      var XL_LABEL = { title: '제목', author: '저자', translator: '역자', publisher: '출판사', genre: '장르', status: '상태', rating: '평점', totalPages: '총 페이지', currentPage: '현재 페이지', readPages: '읽은 페이지', startDate: '시작일', endDate: '종료일', note: '메모', platform: '플랫폼', season: '시즌', totalEps: '총 회차', watchedEps: '시청 회차', watchCount: '시청 횟수', isOngoing: '방영중', currentWatchingEp: '현재 회차', totalCount: '전체 분량', completedAmount: '완료 분량', dailyTarget: '일일 목표', subjectId: '과목', unit: '단위' };
+      var XL_STATUS = { reading: '읽는 중', watching: '시청 중', wish: '예정', done: '완료', hold: '보류', dropped: '중단' };
+      function dumpObjects(arr, skip) {
+        var keys = [];
+        arr.forEach(function (o) { Object.keys(o).forEach(function (k) { if (k !== 'id' && (skip || []).indexOf(k) === -1 && keys.indexOf(k) === -1 && (typeof o[k] !== 'object' || o[k] === null)) keys.push(k); }); });
+        var rows = [keys.map(function (k) { return XL_LABEL[k] || k; })];
+        arr.forEach(function (o) {
+          rows.push(keys.map(function (k) {
+            var v = o[k];
+            if (k === 'status') return XL_STATUS[v] || v;
+            if (k === 'subjectId') return getSubjectLabel(v);
+            if (typeof v === 'boolean') return v ? 'O' : '';
+            return v;
+          }));
+        });
+        return rows;
+      }
+      function buildExcelSheets() {
+        var logs = state.logs.slice().sort(function (a, b) { return (a.date + (a.startTime || '')) < (b.date + (b.startTime || '')) ? -1 : 1; });
+        var PR = { high: '중요', normal: '보통', low: '낮음' }, sheets = [];
+        var r1 = [['날짜', '분류', '내용', '시작', '종료', '시간(분)', '완료', '우선순위', '알림', '메모']];
+        logs.forEach(function (l) { r1.push([l.date, getCategoryLabel(l.category), l.title, l.startTime || '', l.endTime || '', l.minutes || 0, l.done ? 'O' : '', l.category === 'todo' ? (PR[l.priority || 'normal']) : '', l.remind || '', l.category === 'sleep' ? cleanSleepMemo(l.memo) : (l.rawMemo || l.memo || '')]); });
+        sheets.push({ name: '기록', rows: r1 });
+        var byDate = {};
+        logs.forEach(function (l) {
+          var d = byDate[l.date] = byDate[l.date] || { todo: 0, todoDone: 0, work: 0, study: 0, workout: 0, sleep: 0, pages: 0, eps: 0 };
+          if (l.category === 'todo') { d.todo++; if (l.done) d.todoDone++; }
+          if (d[l.category] !== undefined && ['work', 'study', 'workout', 'sleep'].indexOf(l.category) !== -1) d[l.category] += l.minutes || 0;
+          d.pages += l.pages || 0; d.eps += l.episodes || 0;
+        });
+        var r2 = [['날짜', '할 일(완료/전체)', '근무(분)', '공부(분)', '운동(분)', '수면(분)', '독서(쪽)', '드라마(화)']];
+        Object.keys(byDate).sort().forEach(function (k) { var d = byDate[k]; r2.push([k, d.todoDone + '/' + d.todo, d.work, d.study, d.workout, d.sleep, d.pages, d.eps]); });
+        sheets.push({ name: '일별요약', rows: r2 });
+        var r3 = [['기상일', '취침', '기상', '수면(분)', '컨디션', '메모']];
+        logs.filter(function (l) { return l.category === 'sleep'; }).forEach(function (l) { r3.push([l.date, l.bedTime || l.startTime || '', l.wakeTime || l.endTime || '', l.minutes || 0, l.condition || '', cleanSleepMemo(l.memo)]); });
+        sheets.push({ name: '수면', rows: r3 });
+        if (state.studyPlans.length) sheets.push({ name: '공부계획', rows: dumpObjects(state.studyPlans, ['autoAdjustedOn']) });
+        if (state.books.length) sheets.push({ name: '독서', rows: dumpObjects(state.books) });
+        if (state.dramas.length) sheets.push({ name: '드라마', rows: dumpObjects(state.dramas) });
+        var sel = state.selectedDate;
+        var r4 = [['습관', '실천 요일', '시작일', '총 실천일', '현재 연속', '최고 연속', '30일 달성률(%)']];
+        state.habits.forEach(function (h) {
+          var tot = 0; Object.keys(state.habitChecks).forEach(function (d) { if (state.habitChecks[d][h.id]) tot++; });
+          var st = hbStats(h);
+          r4.push([(h.emoji || '') + ' ' + h.name, h.days.length === 7 ? '매일' : h.days.slice().sort().map(function (x) { return HB_DAYS[x]; }).join(''), h.startDate || '', tot, st.streak, st.best, st.rate]);
+        });
+        sheets.push({ name: '습관', rows: r4 });
+        var r5 = [['날짜'].concat(state.habits.map(function (h) { return (h.emoji || '') + ' ' + h.name; }))];
+        Object.keys(state.habitChecks).sort().forEach(function (d) { r5.push([d].concat(state.habits.map(function (h) { return state.habitChecks[d][h.id] ? 'O' : ''; }))); });
+        sheets.push({ name: '습관체크', rows: r5 });
+        var r6 = [['종류', '제목', '날짜']];
+        state.anniversaries.forEach(function (a) { r6.push([a.type === 'birthday' ? '생일' : '기념일', a.title, a.date]); });
+        sheets.push({ name: '기념일', rows: r6 });
+        var r7 = [['날짜', '항목', '시간(분)']];
+        Object.keys(state.timeTracker).sort().forEach(function (d) {
+          var c = {}; (state.timeTracker[d] || []).forEach(function (s) { if (s && s.cat) c[s.cat] = (c[s.cat] || 0) + 10; });
+          Object.keys(c).forEach(function (k) { r7.push([d, getCategoryLabel(k), c[k]]); });
+        });
+        sheets.push({ name: '타임트래커', rows: r7 });
+        return sheets;
+      }
+      window.exportExcel = function () {
+        try {
+          var blob = buildXlsx(buildExcelSheets()), a = document.createElement('a'), d = realTodayISO().replace(/-/g, '');
+          a.href = URL.createObjectURL(blob); a.download = '라이프로그_' + d + '.xlsx';
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+          showToast('엑셀 파일(.xlsx)을 내보냈습니다.');
+        } catch (err) { showToast('엑셀 내보내기에 실패했습니다: ' + err.message); }
+      };
+      window.__buildXlsxBase64 = function () { return new Promise(function (res) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(',')[1]); }; r.readAsDataURL(buildXlsx(buildExcelSheets())); }); };
+
+      initKpiLinks();
+      toggleQuickTodoBox();
+
 
       window.updatePlanPreview = updatePlanPreview;
       loadState();
@@ -6436,6 +6765,7 @@
       migrateSleepData();
       renderAll();
       window.runAutoPlanAdjust();
+      window.checkReminders();
     })();
   </script>
 <script>
