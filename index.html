@@ -3329,7 +3329,7 @@
         if (targetLog.done) {
           var isStudyOrPlan = targetLog.category === 'study' || !!targetLog.planId;
           if (!isStudyOrPlan && (!targetLog.minutes || targetLog.minutes <= 0)) {
-            targetLog.minutes = 30;
+            targetLog.minutes = 10;
           }
           var painted = 0;
           if (!isStudyOrPlan || (targetLog.startTime && (targetLog.minutes || 0) > 0)) {
@@ -5671,7 +5671,7 @@
           startDate: startDate,
           endDate: endDate,
           watchCount: initialWatchCount,
-          currentWatchingEp: watchedEps + 1,
+          currentWatchingEp: totalEps > 0 ? Math.min(watchedEps + 1, totalEps) : watchedEps + 1,
           pausedTime: '00:00',
           note: note
         });
@@ -5720,7 +5720,8 @@
             if (!d.startDate) d.startDate = state.selectedDate;
             if (d.status === 'wish') d.status = 'watching';
             d.watchedEps += 1;
-            d.currentWatchingEp = d.watchedEps + 1;
+            delete d.prevRound;
+            d.currentWatchingEp = d.totalEps > 0 ? Math.min(d.watchedEps + 1, d.totalEps) : d.watchedEps + 1;
             d.pausedTime = '00:00';
             if (d.totalEps > 0 && d.watchedEps >= d.totalEps) {
               d.status = 'done';
@@ -5752,10 +5753,39 @@
         }
       };
 
+      window.confirmNextDramaRound = function (id) {
+        var d = state.dramas.filter(function (x) { return x.id === id; })[0];
+        if (!d) return;
+        openConfirmModal('다음 회차 정주행', '"' + d.title + '"의 시청 진행도를 0화로 초기화하고 ' + ((Number(d.watchCount) || 0) + 1) + '회차 정주행을 시작할까요?\n시작한 뒤에도 [이전 완료 상태로 되돌리기]로 복원할 수 있어요.', function () { startNextDramaWatchRound(id); });
+      };
+      function canUndoRound(d) {
+        return d.status !== 'wish' && Number(d.watchedEps) === 0 && !!(d.prevRound || (Number(d.totalEps) > 0 && Number(d.watchCount) >= 1));
+      }
+      function dramaBadgeVisible(d) {
+        return dramaPauseVisible(d) && !(Number(d.watchedEps) === 0 && (Number(d.currentWatchingEp) || 1) <= 1 && (d.pausedTime || '00:00') === '00:00');
+      }
+      window.undoNextDramaRound = function (id) {
+        var d = state.dramas.filter(function (x) { return x.id === id; })[0];
+        if (!d || !canUndoRound(d)) return;
+        if (d.prevRound) {
+          var pr = d.prevRound;
+          d.watchedEps = pr.watchedEps; d.endDate = pr.endDate; d.startDate = pr.startDate; d.status = pr.status;
+          d.watchCount = pr.watchCount; d.currentWatchingEp = pr.currentWatchingEp; d.pausedTime = pr.pausedTime;
+        } else {
+          d.watchedEps = Number(d.totalEps); d.status = 'done'; d.currentWatchingEp = Number(d.totalEps); d.pausedTime = '00:00';
+        }
+        delete d.prevRound;
+        saveState(); renderAll();
+        showToast('"' + d.title + '"을(를) 이전 완료 상태로 되돌렸습니다.');
+      };
+
       window.startNextDramaWatchRound = function (dramaId) {
         for (var i = 0; i < state.dramas.length; i++) {
           if (state.dramas[i].id === dramaId) {
             var d = state.dramas[i];
+            if (d.status === 'done' || d.watchedEps > 0) {
+              d.prevRound = { watchedEps: d.watchedEps, endDate: d.endDate || '', startDate: d.startDate || '', status: d.status, watchCount: d.watchCount, currentWatchingEp: d.currentWatchingEp, pausedTime: d.pausedTime };
+            }
             if (d.watchedEps > 0 && d.status !== 'done') {
               d.watchCount = (Number(d.watchCount) || 0) + 1;
             }
@@ -5780,6 +5810,7 @@
         for (var i = 0; i < state.dramas.length; i++) {
           if (state.dramas[i].id === dramaId) {
             state.dramas[i].currentWatchingEp = Math.max(1, Number(epEl.value) || 1);
+            if (state.dramas[i].totalEps > 0 && state.dramas[i].currentWatchingEp > state.dramas[i].totalEps) state.dramas[i].currentWatchingEp = state.dramas[i].totalEps;
             state.dramas[i].pausedTime = timeEl.value.trim() || '00:00';
             if (state.dramas[i].status !== 'dropped') {
               state.dramas[i].status = 'watching';
@@ -5807,7 +5838,7 @@
           '<div class="detail-row"><span class="detail-key">평점</span><span class="detail-val">' + formatRatingBadge(d.rating) + '</span></div>' +
           '<div class="detail-row"><span class="detail-key">상태 / 완주 횟수</span><span class="detail-val">' + (stLabels[d.status] || '시청 중') + ' · ' + (Number(d.watchCount) || 0) + '회 완주</span></div>' +
           '<div class="detail-row"><span class="detail-key">시청 회차</span><span class="detail-val">' + epProgress + '</span></div>' +
-          '<div class="detail-row"><span class="detail-key">중단 타임스탬프</span><span class="detail-val">' + (d.currentWatchingEp || 1) + '화 ' + escapeHtml(d.pausedTime || '00:00') + '</span></div>' +
+          (dramaPauseVisible(d) ? '<div class="detail-row"><span class="detail-key">중단 타임스탬프</span><span class="detail-val">' + (d.currentWatchingEp || 1) + '화 ' + escapeHtml(d.pausedTime || '00:00') + '</span></div>' : '') +
           '<div class="detail-row"><span class="detail-key">시작일 / 완료일</span><span class="detail-val">' + (d.startDate || '-') + ' ~ ' + (d.endDate || '-') + '</span></div>' +
           '<div class="detail-row"><span class="detail-key">메모</span><span class="detail-val">' + escapeHtml(d.note || '-') + '</span></div>';
 
@@ -5946,7 +5977,7 @@
                   (d.genre ? '<span class="badge b-genre">' + escapeHtml(d.genre) + '</span>' : '') +
                   '<span class="badge b-rating">' + formatRatingBadge(d.rating) + '</span>' +
                   '<span class="badge b-count">' + countLabel + '</span>' +
-                  '<span class="badge b-watching">중단: ' + (d.currentWatchingEp || 1) + '화 ' + escapeHtml(d.pausedTime || '00:00') + '</span>' +
+                  (dramaBadgeVisible(d) ? '<span class="badge b-watching">중단: ' + (d.currentWatchingEp || 1) + '화 ' + escapeHtml(d.pausedTime || '00:00') + '</span>' : '') +
                 '</div>' +
                 '<div class="media-card-title">' + escapeHtml(d.title) + (d.platform ? ' (' + escapeHtml(d.platform) + ')' : '') + '</div>' +
                 '<div class="item-meta">' + epText + (dateParts.length > 0 ? ' · ' + dateParts.join(' · ') : '') + '</div>' +
@@ -5956,20 +5987,21 @@
             '<div class="media-quick-actions">' +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="watchNextEpisode(\'' + escapeHtml(d.id) + '\')">+1화 완료</button>' +
               (d.status === 'done'
-                ? '<button type="button" class="btn btn-primary btn-sm" onclick="startNextDramaWatchRound(\'' + escapeHtml(d.id) + '\')">다음 회차 정주행</button>'
+                ? '<button type="button" class="btn btn-primary btn-sm" onclick="confirmNextDramaRound(\'' + escapeHtml(d.id) + '\')">다음 회차 정주행</button>'
                 : '') +
+              (canUndoRound(d) ? '<button type="button" class="btn btn-secondary btn-sm" onclick="undoNextDramaRound(\'' + escapeHtml(d.id) + '\')">↩ 이전 완료 상태로 되돌리기</button>' : '') +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="toggleDramaDropped(\'' + escapeHtml(d.id) + '\')">' + (d.status === 'dropped' ? '중단해제' : '중단') + '</button>' +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="editDramaItem(\'' + escapeHtml(d.id) + '\')">수정</button>' +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="openDramaDetailModal(\'' + escapeHtml(d.id) + '\')">상세</button>' +
               '<button type="button" class="btn btn-danger" onclick="deleteDramaItem(\'' + escapeHtml(d.id) + '\', \'' + escapeHtml(d.title).replace(/'/g, '') + '\')">삭제</button>' +
             '</div>' +
-            '<div class="media-sub-controls">' +
+            (dramaPauseVisible(d) ? '<div class="media-sub-controls">' +
               '<span style="font-size:11px; font-weight:700;">시청 위치:</span>' +
               '<input type="number" id="dramaEpInput_' + escapeHtml(d.id) + '" class="input" style="width:58px; padding:3px 6px;" min="1" value="' + (d.currentWatchingEp || 1) + '" />' +
               '<span style="font-size:11px; font-weight:700;">화</span>' +
               '<input type="text" id="dramaTimeInput_' + escapeHtml(d.id) + '" class="input" style="width:76px; padding:3px 6px;" placeholder="분:초" value="' + escapeHtml(d.pausedTime || '00:00') + '" />' +
               '<button type="button" class="btn btn-primary btn-sm" onclick="saveDramaPausePoint(\'' + escapeHtml(d.id) + '\')">위치 저장</button>' +
-            '</div>' +
+            '</div>' : '') +
           '</div>';
         }
         box.innerHTML = html;
@@ -6456,6 +6488,23 @@
       document.addEventListener('visibilitychange', function () { if (!document.hidden) window.runAutoPlanAdjust(); });
       setInterval(function () { window.runAutoPlanAdjust(); }, 5 * 60 * 1000);
 
+      /* ---- 드라마: 마지막 회차를 넘어선 '중단 지점' 정리 ---- */
+      function dramaPauseVisible(d) {
+        return d.status !== 'wish' && !(Number(d.totalEps) > 0 && Number(d.watchedEps) >= Number(d.totalEps));
+      }
+      function migrateDramaData() {
+        var ch = false;
+        state.dramas.forEach(function (d) {
+          var t = Number(d.totalEps) || 0;
+          if (t > 0 && Number(d.currentWatchingEp) > t) {
+            d.currentWatchingEp = t;
+            if (Number(d.watchedEps) >= t) d.pausedTime = '00:00';
+            ch = true;
+          }
+        });
+        if (ch) saveState();
+      }
+
       /* ---- 수면 데이터 정리 (이미 저장된 기록: 메모 중복 제거 + 밤 구간을 전날로 이동) ---- */
       function cleanSleepMemo(m) {
         return String(m || '')
@@ -6763,6 +6812,7 @@
       updateQuickTimeRangeHint();
       setupTimeTrackerEvents();
       migrateSleepData();
+      migrateDramaData();
       renderAll();
       window.runAutoPlanAdjust();
       window.checkReminders();
