@@ -1269,6 +1269,7 @@
           </div>
         </div>
 
+        <div data-secs="summary" style="display:flex; justify-content:flex-end; margin-bottom:8px;"><button type="button" class="btn btn-secondary btn-sm" onclick="openTtPaletteConfigModal()">🎨 영역 색상 (타임트래커와 공유)</button></div>
         <div id="todayAnnivBanner" data-secs="summary"></div>
         <div id="todayImportantBanner" data-secs="summary"></div>
         <div class="kpi-grid">
@@ -1457,7 +1458,7 @@
           <button type="button" class="chip-btn" data-filter="reading" onclick="setTodayFilter('reading')">독서</button>
           <button type="button" class="chip-btn" data-filter="drama" onclick="setTodayFilter('drama')">드라마</button>
         </div>
-        <div style="display:flex; justify-content:flex-end; margin:4px 0 8px;"><select id="todaySortSelect" class="select" style="width:auto;" onchange="setTodaySort(this.value)"><option value="time">기본 순서</option><option value="priority">우선순위순 (중요한 할 일 먼저)</option></select></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin:4px 0 8px;"><button type="button" class="btn btn-secondary btn-sm" onclick="openTtPaletteConfigModal()">🎨 영역 색상</button><select id="todaySortSelect" class="select" style="width:auto;" onchange="setTodaySort(this.value)"><option value="time">기본 순서</option><option value="priority">우선순위순 (중요한 할 일 먼저)</option></select></div>
         <div id="todayLogList"></div>
       </div>
     </section>
@@ -2181,6 +2182,7 @@
     <div class="modal-card">
       <h3 class="modal-title">🎨 타임트래커 항목 · 색상 편집</h3>
       <p class="modal-desc" style="margin-bottom:10px;">각 칸의 활동 이름과 색상을 수정하거나 새 항목을 추가할 수 있습니다.</p>
+      <div class="item-meta" style="margin-bottom:8px;">여기서 바꾼 색은 오늘 탭과 타임트래커에 함께 적용돼요.</div>
       <div id="ttCategoryListEditor"></div>
       <div style="border-top:1px dashed var(--border); padding-top:10px; margin-top:8px;">
         <div class="field-label">새 활동 항목 추가</div>
@@ -3602,6 +3604,7 @@
       }
 
       function buildLogRowHtml(item) {
+        var catColor = getCategoryColor(item.category);
         var metaParts = [item.date];
         if (item.startTime) {
           var endStr = item.endTime || ((item.minutes || 0) > 0 ? computeEndTimeHHMM(item.startTime, item.minutes) : '');
@@ -3624,12 +3627,12 @@
         var schedCompareHtml = item.category === 'schedule' ? buildScheduleCompareHtml(sm) : '';
         var editBtnLabel = item.category === 'schedule' ? '수정·실제기록' : '수정';
 
-        return '<div class="item-row">' +
+        return '<div class="item-row" style="border-left:4px solid ' + catColor + ';">' +
           '<div class="item-left">' +
             '<input type="checkbox" ' + (item.done ? 'checked' : '') + ' onchange="toggleLogDone(\'' + escapeHtml(item.id) + '\')" />' +
             '<div style="min-width:0; flex:1;">' +
               '<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">' +
-                '<span class="badge ' + getCategoryBadgeClass(item.category) + '">' + escapeHtml(getCategoryLabel(item.category)) + '</span>' +
+                '<span class="badge" style="background-color:' + catColor + '22; color:' + catColor + ';">' + escapeHtml(getCategoryLabel(item.category)) + '</span>' +
                 (hasActual ? '<span class="badge b-actual-tag">실제 기록됨</span>' : '') +
                 (item.category === 'todo' && item.priority === 'high' ? '<span class="badge" style="background:#dc2626; color:#fff;">⭐ 중요</span>' : '') +
                 (item.category === 'todo' && item.priority === 'low' ? '<span class="badge b-actual-tag">낮음</span>' : '') +
@@ -3875,6 +3878,7 @@
         saveState();
         renderTtCategoryEditorRows();
         renderTimeTracker();
+        renderAll();
       };
 
       window.addCustomTtCategory = function () {
@@ -3903,6 +3907,7 @@
         saveState();
         renderTtCategoryEditorRows();
         renderTimeTracker();
+        renderAll();
       };
 
       window.resetTtCategoriesToDefault = function () {
@@ -5877,6 +5882,7 @@
           '</div>' +
           '<div class="grid-2">' +
             '<div class="modal-form-group"><label class="field-label">시청 상태</label><select id="edDramaStatus" class="select">' +
+              '<option value="wish"' + (d.status === 'wish' ? ' selected' : '') + '>볼 예정</option>' +
               '<option value="watching"' + (d.status === 'watching' ? ' selected' : '') + '>시청 중</option>' +
               '<option value="done"' + (d.status === 'done' ? ' selected' : '') + '>정주행 완료</option>' +
               '<option value="hold"' + (d.status === 'hold' ? ' selected' : '') + '>보류</option>' +
@@ -5954,6 +5960,7 @@
         }
         var stLabels = { watching: '시청 중', wish: '볼 예정', done: '정주행 완료', hold: '보류', dropped: '중단' };
         var html = '';
+        var cardMap = {};
         for (var i = 0; i < list.length; i++) {
           var d = list[i];
           var hasTotal = d.totalEps > 0;
@@ -5968,7 +5975,7 @@
           if (d.startDate) dateParts.push('시작: ' + d.startDate);
           if (d.endDate) dateParts.push('완료: ' + d.endDate);
 
-          html += '<div class="media-card' + (d.status === 'dropped' ? ' dropped' : '') + '">' +
+          cardMap[d.id] = '<div class="media-card' + (d.status === 'dropped' ? ' dropped' : '') + '">' +
             '<div class="media-card-header">' +
               '<div class="media-clickable-area" style="flex:1;" onclick="openDramaDetailModal(\'' + escapeHtml(d.id) + '\')">' +
                 '<div class="media-badge-row">' +
@@ -6004,7 +6011,7 @@
             '</div>' : '') +
           '</div>';
         }
-        box.innerHTML = html;
+        box.innerHTML = renderDramaGroups(list, cardMap);
       }
 
       /* =====================================================================
@@ -6090,6 +6097,7 @@
         renderHabitTab();
         renderAnnivTab();
         renderImportantBanner();
+        applyCategoryColorsToday();
       }
 
 
@@ -6487,6 +6495,83 @@
       };
       document.addEventListener('visibilitychange', function () { if (!document.hidden) window.runAutoPlanAdjust(); });
       setInterval(function () { window.runAutoPlanAdjust(); }, 5 * 60 * 1000);
+
+      /* =====================================================================
+         18. 드라마 시즌 묶음 / 오늘 탭 영역 색상(타임트래커와 공유)
+         ===================================================================== */
+      /* ---- 드라마: 같은 제목(공백 무시)의 시즌을 한 묶음으로 ---- */
+      var dramaGroupOpen = {};
+      function dramaTitleKey(d) { return String(d.title || '').replace(/\s+/g, '').toLowerCase(); }
+      window.toggleDramaGroup = function (enc) {
+        var k = decodeURIComponent(enc);
+        dramaGroupOpen[k] = !dramaGroupOpen[k];
+        renderDramaTab();
+      };
+      window.addNextDramaSeason = function (id) {
+        var base = state.dramas.filter(function (x) { return x.id === id; })[0];
+        if (!base) return;
+        var key = dramaTitleKey(base), maxSeason = 1;
+        state.dramas.forEach(function (x) { if (dramaTitleKey(x) === key) maxSeason = Math.max(maxSeason, Number(x.season) || 1); });
+        state.dramas.unshift({
+          id: uid('drama'), title: String(base.title || '').trim(), season: maxSeason + 1, platform: base.platform || '', genre: base.genre || '',
+          rating: 0, isOngoing: true, totalEps: 0, watchedEps: 0, status: 'wish', startDate: '', endDate: '', watchCount: 0,
+          currentWatchingEp: 1, pausedTime: '00:00', note: ''
+        });
+        dramaGroupOpen[key] = true;
+        saveState(); renderAll();
+        showToast('시즌 ' + (maxSeason + 1) + ' 카드를 만들었어요. 총회차를 입력해주세요.');
+      };
+      function renderDramaGroups(list, cardMap) {
+        var order = [], groups = {}, labels = { watching: '시청 중', wish: '볼 예정', done: '정주행 완료', hold: '보류', dropped: '중단' };
+        list.forEach(function (d) {
+          var k = dramaTitleKey(d);
+          if (!groups[k]) { groups[k] = []; order.push(k); }
+          groups[k].push(d);
+        });
+        var h = '';
+        order.forEach(function (k) {
+          var g = groups[k].slice().sort(function (a, b) { return (Number(a.season) || 1) - (Number(b.season) || 1); });
+          if (g.length === 1) { h += cardMap[g[0].id]; return; }
+          var open = !!dramaGroupOpen[k], enc = encodeURIComponent(k).replace(/'/g, '%27'), doneN = g.filter(function (d) { return d.status === 'done'; }).length;
+          var latest = g[g.length - 1];
+          h += '<div class="media-card" style="border-left:4px solid var(--primary);">' +
+            '<div class="media-card-header"><div style="flex:1; min-width:0;"><div class="media-badge-row">' +
+            '<span class="badge b-schedule">시즌 ' + g.length + '개</span><span class="badge b-count">완주 ' + doneN + '/' + g.length + '</span></div>' +
+            '<div class="media-card-title">' + escapeHtml(g[0].title) + '</div></div></div>';
+          g.forEach(function (d) {
+            var t = Number(d.totalEps) || 0, w = Number(d.watchedEps) || 0, pct = t > 0 ? Math.min(100, Math.round(w / t * 100)) : 0;
+            h += '<div class="hb-row" style="cursor:pointer; margin:6px 0 0;" onclick="openDramaDetailModal(\'' + escapeHtml(d.id) + '\')">' +
+              '<div class="hb-name" style="font-size:13px;">시즌 ' + (Number(d.season) || 1) + ' · ' + (labels[d.status] || '시청 중') +
+              '<div class="hb-meta">' + (d.status === 'wish' ? '아직 시청 전' : (t > 0 ? w + ' / ' + t + '화 (' + pct + '%)' : w + '화 시청')) + '</div>' +
+              (t > 0 && d.status !== 'wish' ? '<div class="hb-bar" style="height:5px; margin:4px 0 0;"><div style="width:' + pct + '%"></div></div>' : '') + '</div></div>';
+          });
+          h += '<div style="display:flex; gap:6px; margin-top:10px;">' +
+            '<button type="button" class="btn btn-secondary btn-sm" onclick="toggleDramaGroup(\'' + enc + '\')">' + (open ? '▲ 시즌 카드 접기' : '▼ 시즌 카드 펼쳐서 관리') + '</button>' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="addNextDramaSeason(\'' + escapeHtml(latest.id) + '\')">+ 다음 시즌</button></div>';
+          if (open) h += '<div style="margin-top:10px; padding-left:8px; border-left:2px solid var(--border);">' + g.map(function (d) { return cardMap[d.id]; }).join('') + '</div>';
+          h += '</div>';
+        });
+        return h;
+      }
+
+      /* ---- 영역 색상: 타임트래커 카테고리 색을 오늘 탭과 공유 ---- */
+      function getCategoryColor(key) {
+        var o = getTtCategoryObj(key), c = o && o.color;
+        if (!c) { for (var i = 0; i < DEFAULT_TT_CATEGORIES.length; i++) if (DEFAULT_TT_CATEGORIES[i].key === key) c = DEFAULT_TT_CATEGORIES[i].color; }
+        return /^#[0-9a-fA-F]{6}$/.test(c || '') ? c : '#64748b';
+      }
+      function applyCategoryColorsToday() {
+        var map = { kpiTodo: 'todo', kpiWork: 'work', kpiStudy: 'study', kpiWorkout: 'workout', kpiSleep: 'sleep', kpiReading: 'reading', kpiDrama: 'drama' };
+        Object.keys(map).forEach(function (id) {
+          var el = document.getElementById(id), card = el && el.closest('.kpi-card');
+          if (card) card.style.borderTop = '4px solid ' + getCategoryColor(map[id]);
+        });
+        var chips = document.querySelectorAll('#todayFilterRow .chip-btn');
+        for (var i = 0; i < chips.length; i++) {
+          var f = chips[i].getAttribute('data-filter');
+          chips[i].style.boxShadow = f && f !== 'all' ? 'inset 0 -3px 0 ' + getCategoryColor(f) : '';
+        }
+      }
 
       /* ---- 드라마: 마지막 회차를 넘어선 '중단 지점' 정리 ---- */
       function dramaPauseVisible(d) {
