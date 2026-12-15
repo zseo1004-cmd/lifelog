@@ -2065,8 +2065,11 @@
               <input type="number" id="dramaTotalEps" class="input" min="1" placeholder="미정 시 비워두기" />
             </div>
             <div>
-              <label class="field-label">완료한 회차</label>
+              <label class="field-label">완료한 회차 (몇 화까지 봤나요)</label>
               <input type="number" id="dramaWatchedEps" class="input" min="0" value="0" />
+              <label class="field-label" style="margin-top:8px;">시작 회차 (중간부터 볼 때)</label>
+              <input type="number" id="dramaStartEp" class="input" min="1" placeholder="1 (처음부터)" />
+              <div class="item-meta">예: 5화부터 보면 5 · 앞 회차는 '건너뜀'으로 표시돼요</div>
             </div>
             <div>
               <label class="field-label">시즌 시작일</label>
@@ -5832,6 +5835,9 @@
         var totalEps = (!isOngoing && rawTotal !== '') ? Math.max(1, Number(rawTotal) || 1) : 0;
         var watchedEps = Math.max(0, Number(document.getElementById('dramaWatchedEps').value) || 0);
         if (totalEps > 0 && watchedEps > totalEps) watchedEps = totalEps;
+        var startEp = Math.max(1, Number(document.getElementById('dramaStartEp').value) || 1);
+        if (totalEps > 0 && startEp > totalEps) startEp = totalEps;
+        if (watchedEps < startEp - 1) watchedEps = startEp - 1;
         var startDate = document.getElementById('dramaStartDate').value || state.selectedDate;
         var endDate = document.getElementById('dramaEndDate').value || '';
         var note = document.getElementById('dramaNote').value.trim();
@@ -5853,6 +5859,7 @@
           isOngoing: isOngoing || totalEps === 0,
           totalEps: totalEps,
           watchedEps: watchedEps,
+          startEp: startEp,
           status: status,
           startDate: startDate,
           endDate: endDate,
@@ -5869,6 +5876,7 @@
         document.getElementById('dramaTotalEps').disabled = false;
         document.getElementById('dramaIsOngoing').checked = false;
         document.getElementById('dramaWatchedEps').value = '0';
+        document.getElementById('dramaStartEp').value = '';
         document.getElementById('dramaStartDate').value = '';
         document.getElementById('dramaEndDate').value = '';
         document.getElementById('dramaNote').value = '';
@@ -5928,7 +5936,7 @@
               minutes: 60,
               pages: 0,
               episodes: 1,
-              memo: (d.platform || 'OTT') + ' · 누적 ' + d.watchedEps + (d.totalEps > 0 ? '/' + d.totalEps + '화' : '화 (방영중)') + ' (' + (d.watchCount || 0) + '회 완주)'
+              memo: (d.platform || 'OTT') + ' · 누적 ' + dramaProg(d).w + (d.totalEps > 0 ? '/' + dramaProg(d).tot + '화' : '화 (방영중)') + ' (' + (d.watchCount || 0) + '회 완주)'
             });
 
             saveState();
@@ -5948,14 +5956,14 @@
         return d.status !== 'wish' && Number(d.watchedEps) === 0 && !!(d.prevRound || (Number(d.totalEps) > 0 && Number(d.watchCount) >= 1));
       }
       function dramaBadgeVisible(d) {
-        return dramaPauseVisible(d) && !(Number(d.watchedEps) === 0 && (Number(d.currentWatchingEp) || 1) <= 1 && (d.pausedTime || '00:00') === '00:00');
+        return dramaPauseVisible(d) && !(Number(d.watchedEps) <= dramaSkip(d) && (Number(d.currentWatchingEp) || 1) <= dramaSkip(d) + 1 && (d.pausedTime || '00:00') === '00:00');
       }
       window.undoNextDramaRound = function (id) {
         var d = state.dramas.filter(function (x) { return x.id === id; })[0];
         if (!d || !canUndoRound(d)) return;
         if (d.prevRound) {
           var pr = d.prevRound;
-          d.watchedEps = pr.watchedEps; d.endDate = pr.endDate; d.startDate = pr.startDate; d.status = pr.status;
+          d.watchedEps = pr.watchedEps; d.startEp = pr.startEp || 1; d.backfill = pr.backfill || 0; d.endDate = pr.endDate; d.startDate = pr.startDate; d.status = pr.status;
           d.watchCount = pr.watchCount; d.currentWatchingEp = pr.currentWatchingEp; d.pausedTime = pr.pausedTime;
         } else {
           d.watchedEps = Number(d.totalEps); d.status = 'done'; d.currentWatchingEp = Number(d.totalEps); d.pausedTime = '00:00';
@@ -5970,12 +5978,14 @@
           if (state.dramas[i].id === dramaId) {
             var d = state.dramas[i];
             if (d.status === 'done' || d.watchedEps > 0) {
-              d.prevRound = { watchedEps: d.watchedEps, endDate: d.endDate || '', startDate: d.startDate || '', status: d.status, watchCount: d.watchCount, currentWatchingEp: d.currentWatchingEp, pausedTime: d.pausedTime };
+              d.prevRound = { startEp: d.startEp || 1, backfill: d.backfill || 0, watchedEps: d.watchedEps, endDate: d.endDate || '', startDate: d.startDate || '', status: d.status, watchCount: d.watchCount, currentWatchingEp: d.currentWatchingEp, pausedTime: d.pausedTime };
             }
             if (d.watchedEps > 0 && d.status !== 'done') {
               d.watchCount = (Number(d.watchCount) || 0) + 1;
             }
             d.watchedEps = 0;
+            d.startEp = 1;
+            d.backfill = 0;
             d.currentWatchingEp = 1;
             d.pausedTime = '00:00';
             d.status = 'watching';
@@ -6016,7 +6026,8 @@
         }
         if (!d) return;
         var stLabels = { watching: '시청 중', wish: '볼 예정', done: '정주행 완료', hold: '보류', dropped: '중단' };
-        var epProgress = d.totalEps > 0 ? (d.watchedEps + ' / ' + d.totalEps + '화') : (d.watchedEps + '화 시청 (총회차 미정·방영중)');
+        var pgD = dramaProg(d);
+        var epProgress = d.totalEps > 0 ? (pgD.w + ' / ' + pgD.tot + '화' + (pgD.skip ? ' (' + d.startEp + '화부터 · ' + (pgD.bf + 1) + '~' + (d.startEp - 1) + '화 건너뜀)' : '')) : (d.watchedEps + '화 시청 (총회차 미정·방영중)');
         var rowsHtml =
           '<div class="detail-row"><span class="detail-key">작품명 · 시즌</span><span class="detail-val">' + escapeHtml(d.title) + ' · 시즌 ' + (d.season || 1) + '</span></div>' +
           '<div class="detail-row"><span class="detail-key">OTT / 플랫폼</span><span class="detail-val">' + escapeHtml(d.platform || '-') + '</span></div>' +
@@ -6055,7 +6066,8 @@
           '</div>' +
           '<div class="grid-2">' +
             '<div class="modal-form-group"><label class="field-label">총 회차 (0이면 미정/방영중)</label><input type="number" id="edDramaTotal" class="input" min="0" value="' + (d.totalEps || 0) + '" /></div>' +
-            '<div class="modal-form-group"><label class="field-label">완료한 회차</label><input type="number" id="edDramaWatched" class="input" min="0" value="' + (d.watchedEps || 0) + '" /></div>' +
+            '<div class="modal-form-group"><label class="field-label">완료한 회차 (몇 화까지)</label><input type="number" id="edDramaWatched" class="input" min="0" value="' + (d.watchedEps || 0) + '" /></div>' +
+            '<div class="modal-form-group"><label class="field-label">시작 회차 (중간부터 볼 때)</label><input type="number" id="edDramaStartEp" class="input" min="1" value="' + (d.startEp || 1) + '" /></div>' +
           '</div>' +
           '<div class="grid-2">' +
             '<div class="modal-form-group"><label class="field-label">시즌 시작일</label><input type="date" id="edDramaStart" class="input" value="' + escapeHtml(d.startDate || '') + '" /></div>' +
@@ -6083,6 +6095,11 @@
           d.isOngoing = d.totalEps === 0;
           d.watchedEps = Math.max(0, Number(document.getElementById('edDramaWatched').value) || 0);
           if (d.totalEps > 0 && d.watchedEps > d.totalEps) d.watchedEps = d.totalEps;
+          d.startEp = Math.max(1, Number(document.getElementById('edDramaStartEp').value) || 1);
+          if (d.totalEps > 0 && d.startEp > d.totalEps) d.startEp = d.totalEps;
+          d.backfill = Math.min(Math.max(0, Number(d.backfill) || 0), d.startEp - 1);
+          if (d.watchedEps < d.startEp - 1) d.watchedEps = d.startEp - 1;
+          if ((Number(d.currentWatchingEp) || 1) < d.startEp) d.currentWatchingEp = d.startEp;
           d.startDate = document.getElementById('edDramaStart').value || '';
           d.endDate = document.getElementById('edDramaEnd').value || '';
           d.status = document.getElementById('edDramaStatus').value;
@@ -6145,12 +6162,13 @@
         for (var i = 0; i < list.length; i++) {
           var d = list[i];
           var hasTotal = d.totalEps > 0;
-          var pct = hasTotal ? Math.min(100, Math.round((d.watchedEps / d.totalEps) * 100)) : 50;
+          var pgC = dramaProg(d);
+          var pct = hasTotal ? pgC.pct : 50;
           var wCount = Math.max(0, Number(d.watchCount) || 0);
           var countLabel = wCount > 0 ? ('총 ' + wCount + '회 완주' + (d.status === 'watching' ? ' · ' + (wCount + 1) + '회차 시청중' : '')) : '1회차 시청';
 
           var epText = d.status === 'wish' ? '볼 예정 · 아직 시청 전' : hasTotal
-            ? (d.watchedEps + ' / ' + d.totalEps + '화 (' + pct + '%)')
+            ? (pgC.w + ' / ' + pgC.tot + '화 (' + pct + '%)' + (pgC.skip ? ' · ' + d.startEp + '화부터' : ''))
             : (d.watchedEps + '화 시청 (총회차 미정·방영중)');
           var dateParts = [];
           if (d.startDate) dateParts.push('시작: ' + d.startDate);
@@ -6174,6 +6192,7 @@
             '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;' + (!hasTotal ? ' opacity:0.55;' : '') + '"></div></div>' +
             '<div class="media-quick-actions">' +
               '<button type="button" class="btn btn-secondary btn-sm" onclick="watchNextEpisode(\'' + escapeHtml(d.id) + '\')">+1화 완료</button>' +
+              (pgC.skip > 0 && d.status !== 'wish' ? '<button type="button" class="btn btn-secondary btn-sm" onclick="watchSkippedEpisode(\'' + escapeHtml(d.id) + '\')">⏮ 건너뛴 ' + (pgC.bf + 1) + '화 보기</button>' : '') +
               (d.status === 'done'
                 ? '<button type="button" class="btn btn-primary btn-sm" onclick="confirmNextDramaRound(\'' + escapeHtml(d.id) + '\')">다음 회차 정주행</button>'
                 : '') +
@@ -6728,10 +6747,10 @@
             '<span class="badge b-schedule">시즌 ' + g.length + '개</span><span class="badge b-count">완주 ' + doneN + '/' + g.length + '</span></div>' +
             '<div class="media-card-title">' + escapeHtml(g[0].title) + '</div></div></div>';
           g.forEach(function (d) {
-            var t = Number(d.totalEps) || 0, w = Number(d.watchedEps) || 0, pct = t > 0 ? Math.min(100, Math.round(w / t * 100)) : 0;
+            var pg = dramaProg(d), t = pg.tot, w = pg.w, pct = pg.pct;
             h += '<div class="hb-row" style="cursor:pointer; margin:6px 0 0;" onclick="openDramaDetailModal(\'' + escapeHtml(d.id) + '\')">' +
               '<div class="hb-name" style="font-size:13px;">시즌 ' + (Number(d.season) || 1) + ' · ' + (labels[d.status] || '시청 중') +
-              '<div class="hb-meta">' + (d.status === 'wish' ? '아직 시청 전' : (t > 0 ? w + ' / ' + t + '화 (' + pct + '%)' : w + '화 시청')) + '</div>' +
+              '<div class="hb-meta">' + (d.status === 'wish' ? '아직 시청 전' : (t > 0 ? w + ' / ' + t + '화 (' + pct + '%)' + (pg.skip ? ' · ' + d.startEp + '화부터' : '') : w + '화 시청')) + '</div>' +
               (t > 0 && d.status !== 'wish' ? '<div class="hb-bar" style="height:5px; margin:4px 0 0;"><div style="width:' + pct + '%"></div></div>' : '') + '</div></div>';
           });
           h += '<div style="display:flex; gap:6px; margin-top:10px;">' +
@@ -7299,6 +7318,30 @@
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (err) {}
 
       /* ---- 드라마: 마지막 회차를 넘어선 '중단 지점' 정리 ---- */
+      /* 시작 회차: 앞 회차를 건너뛰고 보는 경우의 진행률 (watchedEps는 '몇 화까지 봤는지' 그대로 사용) */
+      function dramaSkip(d) { var s0 = Number(d.startEp) || 1; return s0 > 1 ? s0 - 1 : 0; }
+      function dramaProg(d) {
+        var t = Number(d.totalEps) || 0, all = dramaSkip(d), bf = Math.min(Math.max(0, Number(d.backfill) || 0), all), rem = all - bf;
+        var w = Math.max(0, (Number(d.watchedEps) || 0) - all) + bf, tot = t > 0 ? Math.max(1, t - rem) : 0;
+        return { w: w, tot: tot, skip: rem, bf: bf, pct: tot ? Math.min(100, Math.round(w / tot * 100)) : 0 };
+      }
+      /* 건너뛴 앞 회차를 나중에 하나씩 시청 완료로 기록 */
+      window.watchSkippedEpisode = function (id) {
+        var d = state.dramas.filter(function (x) { return x.id === id; })[0];
+        if (!d) return;
+        var pg = dramaProg(d);
+        if (pg.skip <= 0) return;
+        var ep = pg.bf + 1;
+        d.backfill = pg.bf + 1;
+        state.logs.unshift({
+          id: uid('drama'), category: 'drama',
+          title: '시청 완료: ' + d.title + ' 시즌' + (d.season || 1) + ' (' + ep + '화)',
+          date: state.selectedDate, startTime: '', endTime: '', done: true, minutes: 60, pages: 0, episodes: 1,
+          memo: (d.platform || 'OTT') + ' · 건너뛴 회차 시청' + (pg.skip - 1 > 0 ? ' (' + (pg.skip - 1) + '화 남음)' : ' (앞 회차 모두 시청)')
+        });
+        saveState(); renderAll();
+        showToast(ep + '화 시청 완료가 기록되었습니다.' + (pg.skip - 1 > 0 ? ' 건너뛴 ' + (pg.skip - 1) + '화 남음' : ' 앞 회차를 모두 봤어요 🎉'));
+      };
       function dramaPauseVisible(d) {
         return d.status !== 'wish' && !(Number(d.totalEps) > 0 && Number(d.watchedEps) >= Number(d.totalEps));
       }
@@ -7537,7 +7580,7 @@
         files.push({ name: 'xl/styles.xml', text: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="' + NS + 'spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2E8F0"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' });
         return zipStore(files);
       }
-      var XL_LABEL = { title: '제목', author: '저자', translator: '역자', publisher: '출판사', genre: '장르', status: '상태', rating: '평점', totalPages: '총 페이지', currentPage: '현재 페이지', readPages: '읽은 페이지', startDate: '시작일', endDate: '종료일', note: '메모', platform: '플랫폼', season: '시즌', totalEps: '총 회차', watchedEps: '시청 회차', watchCount: '시청 횟수', isOngoing: '방영중', currentWatchingEp: '현재 회차', totalCount: '전체 분량', completedAmount: '완료 분량', dailyTarget: '일일 목표', subjectId: '과목', unit: '단위' };
+      var XL_LABEL = { title: '제목', author: '저자', translator: '역자', publisher: '출판사', genre: '장르', status: '상태', rating: '평점', totalPages: '총 페이지', currentPage: '현재 페이지', readPages: '읽은 페이지', startDate: '시작일', endDate: '종료일', note: '메모', platform: '플랫폼', season: '시즌', totalEps: '총 회차', watchedEps: '시청 회차', watchCount: '시청 횟수', isOngoing: '방영중', currentWatchingEp: '현재 회차', totalCount: '전체 분량', startEp: '시작 회차', backfill: '건너뛴 회차 시청 수', completedAmount: '완료 분량', dailyTarget: '일일 목표', subjectId: '과목', unit: '단위' };
       var XL_STATUS = { reading: '읽는 중', watching: '시청 중', wish: '예정', done: '완료', hold: '보류', dropped: '중단' };
       function dumpObjects(arr, skip) {
         var keys = [];
