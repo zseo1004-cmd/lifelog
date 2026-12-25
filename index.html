@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="color-scheme" content="light dark" />
   <script>(function(){try{var m=(JSON.parse(localStorage.getItem('lifelog_v16'))||{}).themeMode||'auto';var d=m==='dark'||(m==='auto'&&window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.setAttribute('data-theme',d?'dark':'light');var t=document.querySelector('meta[name="theme-color"]');if(t)t.setAttribute('content',d?'#0b1120':'#2563eb');var sc=localStorage.getItem('lifelog_scale');if(sc)document.documentElement.style.setProperty('--ui-scale',sc);}catch(e){}})();</script>
   <meta name="theme-color" content="#2563eb" />
@@ -68,6 +68,7 @@
       width: 100%;
       max-width: 100%;
       overflow-x: hidden;
+      overflow-x: clip;
       background-color: var(--bg-page);
       color: var(--text-main);
       font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
@@ -1085,7 +1086,8 @@
     /* 모달 계층: detailModal(950) < editModal(1000) < categoryEditModal(1100) < clockPickerModal(1200) < confirmModal(1300) */
     .modal-backdrop {
       position: fixed;
-      inset: 0;
+      top: var(--vvt, 0px); left: 0; right: 0; bottom: auto;
+      height: var(--vvh, 100%);
       background-color: rgba(15, 23, 42, 0.55);
       display: none;
       align-items: center;
@@ -1112,7 +1114,7 @@
       border-radius: 16px;
       padding: 18px;
       box-shadow: var(--shadow-md);
-      max-height: 88vh;
+      max-height: calc(var(--vvh, 100vh) * 0.92);
       overflow-y: auto;
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
@@ -1139,8 +1141,14 @@
       display: flex;
       justify-content: flex-end;
       gap: 8px;
-      margin-top: 14px;
+      margin: 14px 0 -18px;
+      padding: 12px 0 18px;
       flex-wrap: wrap;
+      position: sticky;
+      bottom: -18px;
+      background-color: var(--bg-card);
+      border-top: 1px solid var(--border);
+      z-index: 2;
     }
 
     .toast {
@@ -1286,6 +1294,15 @@
     .rv-val { font-size: 20px; font-weight: 800; margin: 4px 0 2px; }
     .rv-sub { font-size: 11px; color: var(--text-muted); font-weight: 600; overflow-wrap: anywhere; }
     .rv-hi { margin-top: 12px; padding: 12px; border-radius: 14px; border: 1px solid var(--border); font-size: 13px; line-height: 1.8; }
+      .grp-head { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    .sn-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+    .sn-chip { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: var(--bg-card); border: 1px solid var(--border-strong); }
+    .grp-toggle { font-size: 12px; font-weight: 800; color: var(--primary); margin-top: 4px; }
+    .grp-body { margin-top: 10px; padding-left: 8px; border-left: 2px solid var(--border); }
+      .sheet { bottom: var(--kb, 0px); max-height: calc(var(--vvh, 100vh) * 0.92); }
+    .sticky-save-wrap { position: sticky; bottom: calc(74px + env(safe-area-inset-bottom, 0px)); z-index: 20; background-color: var(--bg-card); box-shadow: 0 -10px 12px var(--bg-card); padding-top: 6px; }
+    html.kb-open .sticky-save-wrap { bottom: calc(8px + var(--kb, 0px)); }
+    html.kb-open .bottom-nav, html.kb-open .fab, html.kb-open .undo-bar { display: none; }
   </style>
 </head>
 <body data-theme="light">
@@ -5893,7 +5910,12 @@
       window.addDramaItem = function (e) {
         e.preventDefault();
         var title = document.getElementById('dramaTitle').value.trim();
-        var season = Math.max(1, Number(document.getElementById('dramaSeason').value) || 1);
+        var season = Math.max(1, Number(document.getElementById('dramaSeason').value) || 1), autoSeason = false;
+        if (season === 1) {
+          var kk = dramaTitleKey({ title: title }), mx = 0, exists = false;
+          state.dramas.forEach(function (x) { if (dramaTitleKey(x) === kk) { exists = true; mx = Math.max(mx, dramaSeasonNo(x)); } });
+          if (exists) { season = mx + 1; autoSeason = true; }
+        }
         var platform = document.getElementById('dramaPlatform').value.trim();
         var genre = document.getElementById('dramaGenre').value.trim();
         var rating = normalizeHalfRating(document.getElementById('dramaRating').value);
@@ -5950,7 +5972,7 @@
         document.getElementById('dramaNote').value = '';
         saveState();
         renderDramaTab();
-        showToast('드라마·영화가 등록되었습니다.');
+        showToast(autoSeason ? '같은 작품이 있어서 시즌 ' + season + '로 등록했어요.' : '드라마·영화가 등록되었습니다.');
       };
 
       window.toggleDramaDropped = function (dramaId) {
@@ -5996,7 +6018,7 @@
             state.logs.unshift({
               id: uid('drama'),
               category: 'drama',
-              title: '시청 완료: ' + d.title + ' 시즌' + (d.season || 1) + ' (' + d.watchedEps + '화)',
+              title: '시청 완료: ' + dramaBaseTitle(d) + ' 시즌' + dramaSeasonNo(d) + ' (' + d.watchedEps + '화)',
               date: state.selectedDate,
               startTime: '',
               endTime: '',
@@ -6061,7 +6083,7 @@
             d.endDate = '';
             saveState();
             renderDramaTab();
-            showToast('"' + d.title + ' 시즌' + (d.season || 1) + '" ' + ((d.watchCount || 0) + 1) + '회 정주행을 시작합니다!');
+            showToast('"' + dramaBaseTitle(d) + ' 시즌' + dramaSeasonNo(d) + '" ' + ((d.watchCount || 0) + 1) + '회 정주행을 시작합니다!');
             return;
           }
         }
@@ -6097,7 +6119,7 @@
         var pgD = dramaProg(d);
         var epProgress = d.totalEps > 0 ? (pgD.w + ' / ' + pgD.tot + '화' + (pgD.skip ? ' (' + d.startEp + '화부터 · ' + (pgD.bf + 1) + '~' + (d.startEp - 1) + '화 건너뜀)' : '')) : (d.watchedEps + '화 시청 (총회차 미정·방영중)');
         var rowsHtml =
-          '<div class="detail-row"><span class="detail-key">작품명 · 시즌</span><span class="detail-val">' + escapeHtml(d.title) + ' · 시즌 ' + (d.season || 1) + '</span></div>' +
+          '<div class="detail-row"><span class="detail-key">작품명 · 시즌</span><span class="detail-val">' + escapeHtml(d.title) + ' · 시즌 ' + dramaSeasonNo(d) + '</span></div>' +
           '<div class="detail-row"><span class="detail-key">OTT / 플랫폼</span><span class="detail-val">' + escapeHtml(d.platform || '-') + '</span></div>' +
           '<div class="detail-row"><span class="detail-key">장르</span><span class="detail-val">' + escapeHtml(d.genre || '미지정') + '</span></div>' +
           '<div class="detail-row"><span class="detail-key">평점</span><span class="detail-val">' + formatRatingBadge(d.rating) + '</span></div>' +
@@ -6193,13 +6215,17 @@
           ? state.dramas.slice()
           : state.dramas.filter(function (d) { return d.status === dramaStatusFilter; });
         list = list.filter(function (d) { return qMatch(dramaQuery, [d.title, d.platform, d.genre, d.note]); });
+        /* 같은 작품(시즌 묶음)은 한 시즌이라도 조건에 맞으면 모든 시즌을 함께 보여줌 */
+        var matchedKeys = {};
+        list.forEach(function (d) { matchedKeys[dramaTitleKey(d)] = true; });
+        list = state.dramas.filter(function (d) { return matchedKeys[dramaTitleKey(d)]; });
 
         if (dramaSortBy === 'genre') {
           list.sort(function (a, b) {
             return (a.genre || '기타').localeCompare(b.genre || '기타', 'ko');
           });
         } else if (dramaSortBy === 'title') {
-          list.sort(function (a, b) { return (a.title || '').localeCompare(b.title || '', 'ko'); });
+          list.sort(function (a, b) { return dramaBaseTitle(a).localeCompare(dramaBaseTitle(b), 'ko') || dramaSeasonNo(a) - dramaSeasonNo(b); });
         } else if (dramaSortBy === 'startDateDesc') {
           list.sort(function (a, b) {
             return (b.startDate || '').localeCompare(a.startDate || '');
@@ -6247,7 +6273,7 @@
               '<div class="media-clickable-area" style="flex:1;" onclick="openDramaDetailModal(\'' + escapeHtml(d.id) + '\')">' +
                 '<div class="media-badge-row">' +
                   '<span class="badge ' + (d.status === 'dropped' ? 'b-dropped' : 'b-drama') + '">' + (stLabels[d.status] || '시청 중') + '</span>' +
-                  '<span class="badge b-schedule">시즌 ' + (d.season || 1) + '</span>' +
+                  '<span class="badge b-schedule">시즌 ' + dramaSeasonNo(d) + '</span>' +
                   (d.genre ? '<span class="badge b-genre">' + escapeHtml(d.genre) + '</span>' : '') +
                   '<span class="badge b-rating">' + formatRatingBadge(d.rating) + '</span>' +
                   '<span class="badge b-count">' + countLabel + '</span>' +
@@ -6782,7 +6808,17 @@
          ===================================================================== */
       /* ---- 드라마: 같은 제목(공백 무시)의 시즌을 한 묶음으로 ---- */
       var dramaGroupOpen = {};
-      function dramaTitleKey(d) { return String(d.title || '').replace(/\s+/g, '').toLowerCase(); }
+      function dramaBaseTitle(d) {
+        var t = String(d.title || '').trim(), b = t.replace(/\s*[-:·]?\s*(?:시즌|season)\s*\d+\s*$/i, '').replace(/\s*\d+\s*기\s*$/, '').trim();
+        return b || t;
+      }
+      function dramaTitleKey(d) { return dramaBaseTitle(d).replace(/\s+/g, '').toLowerCase(); }
+      function dramaSeasonNo(d) {
+        var n = Number(d.season) || 1;
+        if (n > 1) return n;
+        var t = String(d.title || ''), m = t.match(/(?:시즌|season)\s*(\d+)\s*$/i) || t.match(/(\d+)\s*기\s*$/);
+        return m ? Number(m[1]) : 1;
+      }
       window.toggleDramaGroup = function (enc) {
         var k = decodeURIComponent(enc);
         dramaGroupOpen[k] = !dramaGroupOpen[k];
@@ -6792,9 +6828,9 @@
         var base = state.dramas.filter(function (x) { return x.id === id; })[0];
         if (!base) return;
         var key = dramaTitleKey(base), maxSeason = 1;
-        state.dramas.forEach(function (x) { if (dramaTitleKey(x) === key) maxSeason = Math.max(maxSeason, Number(x.season) || 1); });
+        state.dramas.forEach(function (x) { if (dramaTitleKey(x) === key) maxSeason = Math.max(maxSeason, dramaSeasonNo(x)); });
         state.dramas.unshift({
-          id: uid('drama'), title: String(base.title || '').trim(), season: maxSeason + 1, platform: base.platform || '', genre: base.genre || '',
+          id: uid('drama'), title: dramaBaseTitle(base), season: maxSeason + 1, platform: base.platform || '', genre: base.genre || '',
           rating: 0, isOngoing: true, totalEps: 0, watchedEps: 0, status: 'wish', startDate: '', endDate: '', watchCount: 0,
           currentWatchingEp: 1, pausedTime: '00:00', note: ''
         });
@@ -6803,7 +6839,7 @@
         showToast('시즌 ' + (maxSeason + 1) + ' 카드를 만들었어요. 총회차를 입력해주세요.');
       };
       function renderDramaGroups(list, cardMap) {
-        var order = [], groups = {}, labels = { watching: '시청 중', wish: '볼 예정', done: '정주행 완료', hold: '보류', dropped: '중단' };
+        var order = [], groups = {}, labels = { watching: '시청 중', wish: '볼 예정', done: '정주행 완료', hold: '보류', dropped: '중단' }, icons = { watching: '▶', wish: '⭐', done: '✅', hold: '⏸', dropped: '⛔' };
         list.forEach(function (d) {
           var k = dramaTitleKey(d);
           if (!groups[k]) { groups[k] = []; order.push(k); }
@@ -6811,25 +6847,27 @@
         });
         var h = '';
         order.forEach(function (k) {
-          var g = groups[k].slice().sort(function (a, b) { return (Number(a.season) || 1) - (Number(b.season) || 1); });
+          var g = groups[k].slice().sort(function (a, b) { return dramaSeasonNo(a) - dramaSeasonNo(b); });
           if (g.length === 1) { h += cardMap[g[0].id]; return; }
           var open = !!dramaGroupOpen[k], enc = encodeURIComponent(k).replace(/'/g, '%27'), doneN = g.filter(function (d) { return d.status === 'done'; }).length;
-          var latest = g[g.length - 1];
+          var latest = g[g.length - 1], pg = dramaProg(latest), chips = g.map(function (d) { return '<span class="sn-chip">S' + dramaSeasonNo(d) + ' ' + (icons[d.status] || '▶') + '</span>'; }).join('');
           h += '<div class="media-card" style="border-left:4px solid var(--primary);">' +
-            '<div class="media-card-header"><div style="flex:1; min-width:0;"><div class="media-badge-row">' +
-            '<span class="badge b-schedule">시즌 ' + g.length + '개</span><span class="badge b-count">완주 ' + doneN + '/' + g.length + '</span></div>' +
-            '<div class="media-card-title">' + escapeHtml(g[0].title) + '</div></div></div>';
-          g.forEach(function (d) {
-            var pg = dramaProg(d), t = pg.tot, w = pg.w, pct = pg.pct;
-            h += '<div class="hb-row" style="cursor:pointer; margin:6px 0 0;" onclick="openDramaDetailModal(\'' + escapeHtml(d.id) + '\')">' +
-              '<div class="hb-name" style="font-size:13px;">시즌 ' + (Number(d.season) || 1) + ' · ' + (labels[d.status] || '시청 중') +
-              '<div class="hb-meta">' + (d.status === 'wish' ? '아직 시청 전' : (t > 0 ? w + ' / ' + t + '화 (' + pct + '%)' + (pg.skip ? ' · ' + d.startEp + '화부터' : '') : w + '화 시청')) + '</div>' +
-              (t > 0 && d.status !== 'wish' ? '<div class="hb-bar" style="height:5px; margin:4px 0 0;"><div style="width:' + pct + '%"></div></div>' : '') + '</div></div>';
-          });
-          h += '<div style="display:flex; gap:6px; margin-top:10px;">' +
-            '<button type="button" class="btn btn-secondary btn-sm" onclick="toggleDramaGroup(\'' + enc + '\')">' + (open ? '▲ 시즌 카드 접기' : '▼ 시즌 카드 펼쳐서 관리') + '</button>' +
-            '<button type="button" class="btn btn-primary btn-sm" onclick="addNextDramaSeason(\'' + escapeHtml(latest.id) + '\')">+ 다음 시즌</button></div>';
-          if (open) h += '<div style="margin-top:10px; padding-left:8px; border-left:2px solid var(--border);">' + g.map(function (d) { return cardMap[d.id]; }).join('') + '</div>';
+            '<div class="grp-head" onclick="toggleDramaGroup(\'' + enc + '\')">' +
+            '<div class="media-badge-row"><span class="badge b-schedule">시즌 ' + g.length + '개</span><span class="badge b-count">완주 ' + doneN + '/' + g.length + '</span></div>' +
+            '<div class="media-card-title">' + escapeHtml(dramaBaseTitle(g[0])) + '</div>' +
+            '<div class="hb-meta" style="margin:4px 0;">최신 시즌 ' + dramaSeasonNo(latest) + ' · ' + (labels[latest.status] || '시청 중') + ' · ' + (latest.status === 'wish' ? '아직 시청 전' : (pg.tot > 0 ? pg.w + ' / ' + pg.tot + '화 (' + pg.pct + '%)' : pg.w + '화 시청')) + '</div>' +
+            (pg.tot > 0 && latest.status !== 'wish' ? '<div class="hb-bar" style="height:6px; margin:4px 0 8px;"><div style="width:' + pg.pct + '%"></div></div>' : '') +
+            (function () {
+              if (latest.status !== 'wish') return '';
+              var cur = g.filter(function (d) { return d.status === 'watching'; }).pop();
+              if (!cur) return '';
+              var cp = dramaProg(cur);
+              return '<div class="hb-meta" style="margin:2px 0;">지금 보는 시즌 ' + dramaSeasonNo(cur) + ' · ' + (cp.tot > 0 ? cp.w + ' / ' + cp.tot + '화 (' + cp.pct + '%)' : cp.w + '화 시청') + '</div>' + (cp.tot > 0 ? '<div class="hb-bar" style="height:6px; margin:4px 0 8px;"><div style="width:' + cp.pct + '%"></div></div>' : '');
+            })() +
+            '<div class="sn-chips">' + chips + '</div>' +
+            '<div class="grp-toggle">' + (open ? '▲ 눌러서 접기' : '▼ 눌러서 시즌별로 보기·관리') + '</div></div>' +
+            '<div style="display:flex; gap:6px; margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" onclick="addNextDramaSeason(\'' + escapeHtml(latest.id) + '\')">+ 다음 시즌</button></div>';
+          if (open) h += '<div class="grp-body">' + g.map(function (d) { return cardMap[d.id]; }).join('') + '</div>';
           h += '</div>';
         });
         return h;
@@ -7069,9 +7107,8 @@
       window.addQuickLog = function (e) {
         var n0 = state.logs.length;
         _origAddQuickLog(e);
-        if (state.logs.length > n0 && currentTab === 'today' && subTabState.today !== 'week') {
-          setTodayFilter('all');
-          setSubTab('today', 'timeline');
+        if (state.logs.length > n0 && !(currentTab === 'today' && subTabState.today === 'week')) {
+          goTimeline(state.selectedDate);
         }
       };
 
@@ -7641,6 +7678,57 @@
         box.innerHTML = o;
       }
 
+      /* =====================================================================
+         23. 저장 후 해당 날짜 타임라인으로 이동 / 키보드에 가려지지 않는 저장 버튼
+         ===================================================================== */
+      function goTimeline(date) {
+        if (date && state.selectedDate !== date) onDateChange(date);
+        switchTab('today');
+        setTodayFilter('all');
+        setSubTab('today', 'timeline');
+      }
+      function wrapGoTimeline(name, dateFn) {
+        var orig = window[name];
+        if (typeof orig !== 'function') return;
+        window[name] = function () {
+          var n0 = state.logs.length, d = dateFn();
+          var r = orig.apply(this, arguments);
+          if (state.logs.length > n0) goTimeline(d);
+          return r;
+        };
+      }
+      var selDate = function () { return state.selectedDate; };
+      wrapGoTimeline('saveSleepLog', selDate);
+      wrapGoTimeline('saveWorkoutLog', selDate);
+      wrapGoTimeline('saveManualStudyLog', selDate);
+      wrapGoTimeline('saveTimerStudyLog', selDate);
+      wrapGoTimeline('createStudyPlan', function () { var el = document.getElementById('planStartDate'); return (el && el.value) || state.selectedDate; });
+
+      /* 키보드가 올라오면 보이는 영역 기준으로 시트·팝업·저장 버튼을 배치 */
+      var kbVV = window.visualViewport, kbBase = window.innerHeight, kbW = kbVV ? kbVV.width : window.innerWidth;
+      function updateKeyboard() {
+        var h = kbVV ? kbVV.height : window.innerHeight, top = kbVV ? kbVV.offsetTop : 0, w = kbVV ? kbVV.width : window.innerWidth;
+        if (w !== kbW) { kbW = w; kbBase = window.innerHeight; }
+        if (h > kbBase - 40) kbBase = Math.max(kbBase, window.innerHeight, h);
+        var kb = Math.max(0, window.innerHeight - h - top), root = document.documentElement;
+        root.style.setProperty('--kb', Math.round(kb) + 'px');
+        root.style.setProperty('--vvh', Math.round(h) + 'px');
+        root.style.setProperty('--vvt', Math.round(top) + 'px');
+        root.classList.toggle('kb-open', (kbBase - h) > 120);
+      }
+      if (kbVV) { kbVV.addEventListener('resize', updateKeyboard); kbVV.addEventListener('scroll', updateKeyboard); }
+      window.addEventListener('resize', updateKeyboard);
+      updateKeyboard();
+      /* 저장 버튼을 감싼 박스(폼의 직접 자식)를 화면 아래에 고정 */
+      [].forEach.call(document.querySelectorAll('.tab-panel form button[type="submit"]'), function (btn) {
+        var f = btn.closest('form'), el = btn;
+        while (el.parentElement && el.parentElement !== f) el = el.parentElement;
+        if (el.offsetHeight <= 110 || el === btn) el.classList.add('sticky-save-wrap');
+      });
+      [].forEach.call(document.querySelectorAll('form input'), function (i) {
+        if (['checkbox', 'radio', 'file', 'range', 'hidden', 'date', 'time', 'search'].indexOf(i.type || 'text') === -1) i.setAttribute('enterkeyhint', 'done');
+      });
+
       /* ---- 드라마: 마지막 회차를 넘어선 '중단 지점' 정리 ---- */
       /* 시작 회차: 앞 회차를 건너뛰고 보는 경우의 진행률 (watchedEps는 '몇 화까지 봤는지' 그대로 사용) */
       function dramaSkip(d) { var s0 = Number(d.startEp) || 1; return s0 > 1 ? s0 - 1 : 0; }
@@ -7659,7 +7747,7 @@
         d.backfill = pg.bf + 1;
         state.logs.unshift({
           id: uid('drama'), category: 'drama',
-          title: '시청 완료: ' + d.title + ' 시즌' + (d.season || 1) + ' (' + ep + '화)',
+          title: '시청 완료: ' + dramaBaseTitle(d) + ' 시즌' + dramaSeasonNo(d) + ' (' + ep + '화)',
           date: state.selectedDate, startTime: '', endTime: '', done: true, minutes: 60, pages: 0, episodes: 1,
           memo: (d.platform || 'OTT') + ' · 건너뛴 회차 시청' + (pg.skip - 1 > 0 ? ' (' + (pg.skip - 1) + '화 남음)' : ' (앞 회차 모두 시청)')
         });
