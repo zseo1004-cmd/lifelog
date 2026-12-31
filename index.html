@@ -1303,6 +1303,12 @@
     .sticky-save-wrap { position: sticky; bottom: calc(74px + env(safe-area-inset-bottom, 0px)); z-index: 20; background-color: var(--bg-card); box-shadow: 0 -10px 12px var(--bg-card); padding-top: 6px; }
     html.kb-open .sticky-save-wrap { bottom: calc(8px + var(--kb, 0px)); }
     html.kb-open .bottom-nav, html.kb-open .fab, html.kb-open .undo-bar { display: none; }
+      .drink-sum { text-align: center; padding: 8px 0 12px; }
+    .dk-grid { display: grid; grid-template-columns: 1fr; gap: 6px; }
+    .dk-tile { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 14px; padding: 8px 10px; background: var(--bg-subtle); }
+    .dk-tile .qc-row { flex: 1; justify-content: flex-end; gap: 6px; }
+    .dk-name { font-size: 13px; font-weight: 800; min-width: 96px; }
+    .dk-name small, .dk-tile .qc small { font-weight: 600; color: var(--text-muted); font-size: 10px; }
   </style>
 </head>
 <body data-theme="light">
@@ -1383,6 +1389,7 @@
           </div>
         </div>
         <div id="todayHealthBanner" data-secs="summary"></div>
+        <div id="todayDrinkBanner" data-secs="summary"></div>
         <div id="todayDiary" data-secs="summary" style="margin-top:12px;"></div>
 
         <form onsubmit="addQuickLog(event)" style="display:flex; flex-direction:column; gap:8px;">
@@ -2328,6 +2335,10 @@
         </form>
       </div>
       <div class="card">
+        <div class="card-header"><h2 class="card-title">🍺 음주 기록</h2><span class="card-sub" id="drinkDateLabel"></span></div>
+        <div id="drinkBox"></div>
+      </div>
+      <div class="card">
         <div class="card-header"><h2 class="card-title">📈 건강 추이</h2></div>
         <div id="healthTrend"></div>
       </div>
@@ -2711,7 +2722,8 @@
         recurrences: [],
         goals: [],
         diary: {},
-        health: { weight: {}, water: {}, waterGoal: 2000, symptoms: [] }
+        health: { weight: {}, water: {}, waterGoal: 2000, symptoms: [] },
+        drinks: {}
       };
 
       function getTtCategoryObj(key) {
@@ -2855,6 +2867,7 @@
         if (Array.isArray(parsed.goals)) state.goals = parsed.goals;
         if (parsed.diary && typeof parsed.diary === 'object') state.diary = parsed.diary;
         if (parsed.health && typeof parsed.health === 'object') state.health = parsed.health;
+        if (parsed.drinks && typeof parsed.drinks === 'object') state.drinks = parsed.drinks;
         if (parsed.schedLead !== undefined) state.schedLead = parsed.schedLead;
         if (parsed.digestDate) state.digestDate = parsed.digestDate;
         if (parsed.habitChecks && typeof parsed.habitChecks === 'object') state.habitChecks = parsed.habitChecks;
@@ -6372,6 +6385,7 @@
           state.goals = [];
           state.diary = {};
           state.health = { weight: {}, water: {}, waterGoal: 2000, symptoms: [] };
+          state.drinks = {};
           saveState();
           renderAll();
           showToast('모든 데이터가 초기화되었습니다.');
@@ -6728,7 +6742,7 @@
         drama: { def: 'list', tabs: [['list', '🎬 목록'], ['form', '➕ 추가'], ['wish', '⭐ 볼 예정']], cards: ['form', 'list', 'wish'] },
         habit: { def: 'today', tabs: [['today', '📋 오늘'], ['week', '📊 주간'], ['month', '🗓 월간'], ['add', '➕ 추가']], cards: ['today', 'week', 'month', 'add'] },
         report: { def: 'week', tabs: [['week', '📊 주간'], ['month', '🗓 월간'], ['review', '🏁 결산'], ['goal', '🎯 목표']], cards: ['week', 'month', 'review', 'goal'] },
-        health: { def: 'today', tabs: [['today', '📋 오늘'], ['symptom', '🤒 증상'], ['trend', '📈 추이']], cards: ['today', 'symptom', 'trend'] },
+        health: { def: 'today', tabs: [['today', '📋 오늘'], ['symptom', '🤒 증상'], ['drink', '🍺 음주'], ['trend', '📈 추이']], cards: ['today', 'symptom', 'drink', 'trend'] },
         anniv: { def: 'list', tabs: [['list', '🎉 일정'], ['form', '➕ 추가']], cards: ['list', 'form'] }
       };
       var subTabState = {};
@@ -7252,6 +7266,14 @@
           if (l.category === 'todo') { o.todo++; if (l.done) o.todoDone++; }
         });
         o.workoutDays = Object.keys(wd).length;
+        var ad = {}, ag = 0, an = 0, hv = [], amax = 0;
+        Object.keys(state.drinks).forEach(function (k) {
+          if (k < start || k > end) return;
+          var dd = drinkDay(k);
+          if (dd.n > 0) { an++; ag += dd.g; ad[k] = dd.g; if (dd.g > amax) amax = dd.g; var hg = state.drinks[k].hangover; if (hg) hv.push(hg); }
+        });
+        o.alcDays = an; o.alcG = round1(ag); o.alcDaily = ad; o.alcMax = amax;
+        o.hangAvg = hv.length ? round1(hv.reduce(function (a, b) { return a + b; }, 0) / hv.length) : null;
         var sc = 0, dn = 0;
         for (d = start; d <= end && d <= today; d = addDaysISO(d, 1)) state.habits.forEach(function (h) { if (hbScheduled(h, d)) { sc++; if (hbDone(h, d)) dn++; } });
         o.habitRate = sc ? Math.round(dn / sc * 100) : null;
@@ -7273,11 +7295,11 @@
       };
       window.reportNow = function (kind) { if (kind === 'week') rpWeek = null; else rpMonth = null; renderReport(); };
       window.setRpMetric = function (k) { rpMetric = k; renderReport(); };
-      function deltaHtml(cur, prev, unit) {
+      function deltaHtml(cur, prev, unit, inv) {
         if (prev === null || prev === undefined || cur === null) return '<span class="rp-d">–</span>';
         var d = cur - prev;
         if (Math.abs(d) < 0.5) return '<span class="rp-d">–</span>';
-        return '<span class="rp-d ' + (d > 0 ? 'up' : 'down') + '">' + (d > 0 ? '▲ ' : '▼ ') + (unit === 'min' ? formatMinutesKorean(Math.round(Math.abs(d))) : Math.round(Math.abs(d)) + unit) + '</span>';
+        return '<span class="rp-d ' + (((d > 0) !== !!inv) ? 'up' : 'down') + '">' + (d > 0 ? '▲ ' : '▼ ') + (unit === 'min' ? formatMinutesKorean(Math.round(Math.abs(d))) : Math.round(Math.abs(d)) + unit) + '</span>';
       }
       function renderReportOne(kind) {
         var box = document.getElementById(kind === 'week' ? 'reportWeek' : 'reportMonth');
@@ -7290,28 +7312,30 @@
           ['📚 공부', cur.study, prev.study, 'min', getCategoryColor('study')], ['💪 운동', cur.workout, prev.workout, 'min', getCategoryColor('workout')],
           ['💼 근무', cur.work, prev.work, 'min', getCategoryColor('work')], ['😴 수면(하루 평균)', slp, pslp, 'min', getCategoryColor('sleep')],
           ['📖 독서', cur.pages, prev.pages, '쪽', getCategoryColor('reading')], ['🎬 드라마', cur.eps, prev.eps, '화', getCategoryColor('drama')],
-          ['✅ 할 일 완료율', pct(cur.todoDone, cur.todo), pct(prev.todoDone, prev.todo), '%', getCategoryColor('todo')], ['🔥 습관 달성률', cur.habitRate, prev.habitRate, '%', '#16a34a']
+          ['✅ 할 일 완료율', pct(cur.todoDone, cur.todo), pct(prev.todoDone, prev.todo), '%', getCategoryColor('todo')], ['🔥 습관 달성률', cur.habitRate, prev.habitRate, '%', '#16a34a'],
+          ['🍺 음주 일수', cur.alcDays, prev.alcDays, '일', '#b45309', true], ['🍺 알코올 총량', cur.alcG, prev.alcG, 'g', '#b45309', true]
         ];
         var h = '';
         rows.forEach(function (r) {
           var v = r[1], pv = r[2], mx = Math.max(v || 0, pv || 0, 1), val = v === null ? '–' : (r[3] === 'min' ? formatMinutesKorean(Math.round(v)) : Math.round(v) + r[3]);
-          h += '<div class="rp-row"><div class="rp-top"><span>' + r[0] + '</span><b>' + val + '</b>' + deltaHtml(v, pv, r[3]) + '</div><div class="hb-bar" style="height:7px; margin:4px 0 0;"><div style="width:' + Math.round((v || 0) / mx * 100) + '%; background:' + r[4] + ';"></div></div></div>';
+          h += '<div class="rp-row"><div class="rp-top"><span>' + r[0] + '</span><b>' + val + '</b>' + deltaHtml(v, pv, r[3], r[5]) + '</div><div class="hb-bar" style="height:7px; margin:4px 0 0;"><div style="width:' + Math.round((v || 0) / mx * 100) + '%; background:' + r[4] + ';"></div></div></div>';
         });
         var mdays = [], mv = [], dd0;
         for (dd0 = R.start; dd0 <= R.end; dd0 = addDaysISO(dd0, 1)) { mdays.push(dd0); var me = state.diary[dd0]; if (me && me.mood) mv.push(me.mood); }
         var mavg = mv.length ? Math.round(mv.reduce(function (a, b) { return a + b; }, 0) / mv.length * 10) / 10 : null;
         h += '<div class="rp-row"><div class="rp-top"><span>😊 기분 평균</span><b>' + (mavg === null ? '–' : MOOD_EMOJI[Math.round(mavg)] + ' ' + mavg) + '</b><span class="rp-d">' + mv.length + '일 기록</span></div><div class="mood-strip">' + mdays.map(function (x) { var e = state.diary[x]; return '<span title="' + x + '">' + (e && e.mood ? MOOD_EMOJI[e.mood] : '·') + '</span>'; }).join('') + '</div></div>';
-        var metrics = [['study', '공부'], ['workout', '운동'], ['work', '근무'], ['sleep', '수면']];
+        var metrics = [['study', '공부'], ['workout', '운동'], ['work', '근무'], ['sleep', '수면'], ['alcohol', '음주']];
         h += '<div class="chip-row" style="margin:12px 0 6px;">' + metrics.map(function (m) { return '<button type="button" class="chip-btn' + (rpMetric === m[0] ? ' active' : '') + '" onclick="setRpMetric(\'' + m[0] + '\')">' + m[1] + '</button>'; }).join('') + '</div>';
         var days = [], d, best = null;
         for (d = R.start; d <= R.end; d = addDaysISO(d, 1)) days.push(d);
-        var vals = days.map(function (x) { return (cur.daily[x] && cur.daily[x][rpMetric]) || 0; }), mxv = Math.max.apply(null, vals.concat([1]));
+        var vals = days.map(function (x) { return rpMetric === 'alcohol' ? (cur.alcDaily[x] || 0) : ((cur.daily[x] && cur.daily[x][rpMetric]) || 0); }), mxv = Math.max.apply(null, vals.concat([1])), fmtRp = function (v) { return rpMetric === 'alcohol' ? round1(v) + 'g' : formatMinutesKorean(v); };
         h += '<div class="rp-chart">' + days.map(function (x, i) {
           if (vals[i] > 0 && (!best || vals[i] > best.v)) best = { d: x, v: vals[i] };
-          return '<div class="rp-col" title="' + x + ' ' + formatMinutesKorean(vals[i]) + '"><div class="rp-bar" style="height:' + Math.round(vals[i] / mxv * 100) + '%; background:' + getCategoryColor(rpMetric) + ';"></div><div class="rp-lab">' + (kind === 'week' ? '월화수목금토일'.charAt(i) : (+x.slice(8))) + '</div></div>';
+          return '<div class="rp-col" title="' + x + ' ' + fmtRp(vals[i]) + '"><div class="rp-bar" style="height:' + Math.round(vals[i] / mxv * 100) + '%; background:' + (rpMetric === 'alcohol' ? '#b45309' : getCategoryColor(rpMetric)) + ';"></div><div class="rp-lab">' + (kind === 'week' ? '월화수목금토일'.charAt(i) : (+x.slice(8))) + '</div></div>';
         }).join('') + '</div>';
         var ins = [];
-        if (best) ins.push('가장 많이 한 날은 ' + (+best.d.slice(5, 7)) + '/' + (+best.d.slice(8)) + ' (' + formatMinutesKorean(best.v) + ') 이에요.');
+        if (best) ins.push((rpMetric === 'alcohol' ? '가장 많이 마신 날은 ' : '가장 많이 한 날은 ') + (+best.d.slice(5, 7)) + '/' + (+best.d.slice(8)) + ' (' + fmtRp(best.v) + ') 이에요.');
+        if (cur.alcDays) ins.push('🍺 음주 ' + cur.alcDays + '일 · 알코올 ' + cur.alcG + 'g' + (cur.hangAvg ? ' · 숙취 평균 ' + cur.hangAvg + '/5' : '') + ((prev.alcDays || prev.alcG) ? ' (' + (kind === 'week' ? '지난주' : '지난달') + ' ' + prev.alcDays + '일 · ' + prev.alcG + 'g)' : ''));
         if (prev.study > 0 && cur.study !== prev.study) ins.push('공부 시간이 ' + (kind === 'week' ? '지난주' : '지난달') + '보다 ' + Math.abs(Math.round((cur.study - prev.study) / prev.study * 100)) + '% ' + (cur.study > prev.study ? '늘었어요 👏' : '줄었어요.'));
         if (ins.length) h += '<div class="item-meta" style="margin-top:8px; line-height:1.6;">' + ins.map(escapeHtml).join('<br>') + '</div>';
         box.innerHTML = h;
@@ -7574,6 +7598,7 @@
         out += cols.map(function (c) { return '<div class="rp-col" title="' + mdLabel(c[0]) + ' ' + c[1] + 'ml"><div class="rp-bar" style="height:' + Math.round(c[1] / mxw * 100) + '%; background:' + (c[1] >= goal ? '#0ea5e9' : '#7dd3fc') + ';"></div><div class="rp-lab">' + (+c[0].slice(8)) + '</div></div>'; }).join('') + '</div>';
         out += '<div class="item-meta">목표 ' + goal + 'ml · 달성 ' + cols.filter(function (c) { return c[1] >= goal; }).length + '/14일</div>';
         var m = monthRange(+d0.slice(0, 4), +d0.slice(5, 7) - 1), names = h.symptoms.filter(function (s) { return s.start <= m[1] && (s.end || realTodayISO()) >= m[0]; }).map(function (s) { return s.name; });
+        { var ap = periodStats(m[0], m[1]); out += '<div class="hl-sec">🍺 이번 달 음주</div><div class="item-meta">' + ap.alcDays + '일 · 알코올 ' + ap.alcG + 'g</div>'; }
         out += '<div class="hl-sec">🤒 이번 달 아팠던 날</div><div class="item-meta">' + sickDays(m[0], m[1]) + '일' + (names.length ? ' · ' + names.map(escapeHtml).join(', ') : '') + '</div>';
         box.innerHTML = out;
       }
@@ -7606,6 +7631,7 @@
         if (sp && !sp.innerHTML) sp.innerHTML = SYM_PRESETS.map(function (n) { return '<button type="button" class="chip-btn" onclick="fillSym(\'' + n + '\')">' + n + '</button>'; }).join('');
         var sd = document.getElementById('symStart');
         if (sd && (!sd.value || sd.getAttribute('data-auto') !== '0')) { sd.value = d; sd.setAttribute('data-auto', '1'); }
+        renderDrink();
       }
 
       /* ---- 결산 ---- */
@@ -7660,7 +7686,8 @@
           tile('🔥', '습관', st.habitRate === null ? '–' : st.habitRate + '%', streak.n ? '최장 ' + streak.n + '일 연속' : '기록 없음') +
           tile('✅', '할 일', todoPct === null ? '–' : todoPct + '%', st.todoDone + '/' + st.todo + ' 완료') +
           tile('😊', '기분', avgMood === null ? '–' : MOOD_EMOJI[Math.round(avgMood)] + ' ' + avgMood, moods.length + '일 기록' + (topMood ? ' · 가장 많은 ' + MOOD_EMOJI[topMood] : '')) +
-          tile('🤒', '아팠던 날', sick + '일', sNames.length ? sNames.map(function (s) { return escapeHtml(s.name); }).slice(0, 2).join(', ') : '건강했어요') + '</div>';
+          tile('🤒', '아팠던 날', sick + '일', sNames.length ? sNames.map(function (s) { return escapeHtml(s.name); }).slice(0, 2).join(', ') : '건강했어요') +
+          tile('🍺', '음주', st.alcDays + '일', st.alcG + 'g' + ((function () { var sbi = soberInfo(); return sbi && start <= today && today <= end ? ' · 금주 ' + sbi.days + '일째' : ''; })())) + '</div>';
         var hi = [];
         if (bestD) hi.push('📚 가장 많이 공부한 날은 ' + mdLabel(bestD) + ' (' + formatMinutesKorean(st.daily[bestD].study) + ') 이에요.');
         if (books.length) hi.push('📖 완독: ' + books.slice(0, 3).map(function (b) { return '『' + b.title + '』'; }).join(' '));
@@ -7668,6 +7695,7 @@
         if (streak.n >= 3) hi.push('🔥 "' + streak.name + '" 습관을 ' + streak.n + '일 연속 실천했어요.');
         if (wk.length >= 2) hi.push('⚖️ 체중 ' + h.weight[wk[0]] + 'kg → ' + h.weight[wk[wk.length - 1]] + 'kg (' + (h.weight[wk[wk.length - 1]] - h.weight[wk[0]] > 0 ? '+' : '') + (Math.round((h.weight[wk[wk.length - 1]] - h.weight[wk[0]]) * 10) / 10) + 'kg)');
         if (waterOk) hi.push('💧 물 목표를 ' + waterOk + '일 달성했어요.');
+        if (st.alcDays) hi.push('🍺 음주 ' + st.alcDays + '일 · 알코올 총 ' + st.alcG + 'g (하루 최대 ' + st.alcMax + 'g)' + (st.hangAvg ? ' · 숙취 평균 ' + st.hangAvg + '/5' : ''));
         if (moods.length) hi.push('😊 기분이 좋은 날(🙂 이상)은 ' + (hist[4] + hist[5]) + '일 / ' + moods.length + '일이에요.');
         o += hi.length ? '<div class="rv-hi">' + hi.map(function (x) { return '<div>' + x + '</div>'; }).join('') + '</div>' : '<div class="item-meta" style="margin-top:10px;">아직 이 기간의 기록이 많지 않아요.</div>';
         if (rvKind === 'year') {
@@ -7728,6 +7756,100 @@
       [].forEach.call(document.querySelectorAll('form input'), function (i) {
         if (['checkbox', 'radio', 'file', 'range', 'hidden', 'date', 'time', 'search'].indexOf(i.type || 'text') === -1) i.setAttribute('enterkeyhint', 'done');
       });
+
+      /* =====================================================================
+         24. 음주 기록 (건강 탭 → 🍺 음주) / 리포트·결산 연동
+         ===================================================================== */
+      var DRINK_TYPES = {
+        soju: { name: '소주', emoji: '🍶', abv: 17, units: { glass: ['잔', 50], bottle: ['병', 360] } },
+        beer: { name: '맥주', emoji: '🍺', abv: 4.5, units: { glass: ['잔', 200], can: ['캔', 355], mug: ['500cc', 500] } },
+        wine: { name: '와인', emoji: '🍷', abv: 12, units: { glass: ['잔', 150], bottle: ['병', 750] } },
+        makgeolli: { name: '막걸리', emoji: '🥛', abv: 6, units: { glass: ['잔', 200], bottle: ['병', 750] } },
+        whisky: { name: '위스키', emoji: '🥃', abv: 40, units: { shot: ['샷', 30] } },
+        highball: { name: '하이볼·칵테일', emoji: '🍹', abv: 8, units: { glass: ['잔', 250] } },
+        other: { name: '기타', emoji: '🍸', abv: 12, units: { glass: ['잔', 150] } }
+      };
+      var DRINK_ORDER = ['soju', 'beer', 'wine', 'makgeolli', 'whisky', 'highball', 'other'];
+      var HANG_LABEL = ['', '없음', '약함', '보통', '심함', '매우 심함'];
+      var drinkTimer = null;
+      function round1(v) { return Math.round(v * 10) / 10; }
+      function drinkGrams(it) {
+        var t = DRINK_TYPES[it.type], u = t && t.units[it.unit];
+        return u ? (Number(it.count) || 0) * u[1] * t.abv / 100 * 0.789 : 0;
+      }
+      function drinkDay(d) {
+        var e = state.drinks[d], g = 0, n = 0;
+        if (e) (e.items || []).forEach(function (it) { g += drinkGrams(it); n += Number(it.count) || 0; });
+        return { g: round1(g), n: n };
+      }
+      function drinkEntry() {
+        var d = state.selectedDate, e = state.drinks[d] = state.drinks[d] || { items: [], note: '', hangover: 0 };
+        e.items = e.items || [];
+        return e;
+      }
+      function pruneDrink(d) { var e = state.drinks[d]; if (e && !(e.items || []).length && !(e.note || '').trim() && !e.hangover) delete state.drinks[d]; }
+      function drinkChanged() { saveState(); renderDrink(); renderReport(); }
+      window.addDrink = function (type, unit) {
+        var e = drinkEntry(), it = e.items.filter(function (x) { return x.type === type && x.unit === unit; })[0];
+        if (it) it.count = (Number(it.count) || 0) + 1; else e.items.push({ type: type, unit: unit, count: 1 });
+        drinkChanged();
+      };
+      window.changeDrink = function (type, unit, delta) {
+        var e = drinkEntry(), it = e.items.filter(function (x) { return x.type === type && x.unit === unit; })[0];
+        if (!it) return;
+        it.count = (Number(it.count) || 0) + delta;
+        if (it.count <= 0) e.items = e.items.filter(function (x) { return x !== it; });
+        pruneDrink(state.selectedDate); drinkChanged();
+      };
+      window.removeDrink = function (type, unit) {
+        var e = drinkEntry();
+        e.items = e.items.filter(function (x) { return !(x.type === type && x.unit === unit); });
+        pruneDrink(state.selectedDate); drinkChanged();
+      };
+      window.setHangover = function (n) { var e = drinkEntry(); e.hangover = e.hangover === n ? 0 : n; pruneDrink(state.selectedDate); drinkChanged(); };
+      window.onDrinkNote = function (v) { drinkEntry().note = v; clearTimeout(drinkTimer); drinkTimer = setTimeout(function () { pruneDrink(state.selectedDate); saveState(); }, 500); };
+      window.saveDrinkNote = function (v) { clearTimeout(drinkTimer); drinkEntry().note = v; pruneDrink(state.selectedDate); saveState(); renderDrink(); };
+      function soberInfo() {
+        var today = realTodayISO(), last = null;
+        Object.keys(state.drinks).forEach(function (d) { if (d <= today && drinkDay(d).n > 0 && (!last || d > last)) last = d; });
+        return last ? { last: last, days: dayNum(today) - dayNum(last) } : null;
+      }
+      function renderDrink() {
+        var box = document.getElementById('drinkBox'), today = realTodayISO(), d = state.selectedDate, sb = soberInfo(), day = drinkDay(d);
+        var lbl = document.getElementById('drinkDateLabel');
+        if (lbl) lbl.textContent = formatHeaderDate(d);
+        if (box && !typingIn(/^drinkNote$/)) {
+          var e = state.drinks[d] || { items: [], note: '', hangover: 0 }, h = '';
+          h += '<div class="drink-sum"><div class="rv-val">' + day.g + 'g</div><div class="item-meta">' + (day.n ? '순수 알코올 · 표준잔(14g) ' + round1(day.g / 14) + '잔 · 소주 ' + round1(day.g / 48.3) + '병 정도' : (d === today ? '오늘은' : '이 날은') + ' 음주 기록이 없어요') + '</div></div>';
+          h += '<div class="dk-grid">' + DRINK_ORDER.map(function (type) {
+            var t = DRINK_TYPES[type];
+            return '<div class="dk-tile"><div class="dk-name">' + t.emoji + ' ' + t.name + ' <small>' + t.abv + '%</small></div><div class="qc-row">' + Object.keys(t.units).map(function (u) {
+              return '<button type="button" class="qc qc-sm" onclick="addDrink(\'' + type + '\',\'' + u + '\')">＋' + t.units[u][0] + ' <small>' + t.units[u][1] + 'ml</small></button>';
+            }).join('') + '</div></div>';
+          }).join('') + '</div>';
+          if ((e.items || []).length) {
+            h += '<div class="sheet-sec">' + (d === today ? '오늘' : mdLabel(d)) + ' 마신 술</div>' + e.items.map(function (it) {
+              var t = DRINK_TYPES[it.type] || { emoji: '🍸', name: it.type, units: {} }, u = t.units[it.unit] || [it.unit, 0];
+              return '<div class="hb-row"><div class="hb-name">' + t.emoji + ' ' + escapeHtml(t.name) + ' ' + u[0] + ' × ' + it.count + '<div class="hb-meta">' + (u[1] * it.count) + 'ml · 알코올 ' + round1(drinkGrams(it)) + 'g</div></div>' +
+                '<button type="button" class="btn btn-secondary btn-sm" onclick="changeDrink(\'' + it.type + '\',\'' + it.unit + '\',-1)">－</button><button type="button" class="btn btn-secondary btn-sm" onclick="changeDrink(\'' + it.type + '\',\'' + it.unit + '\',1)">＋</button>' +
+                '<button type="button" class="btn btn-danger" onclick="removeDrink(\'' + it.type + '\',\'' + it.unit + '\')">삭제</button></div>';
+            }).join('');
+          }
+          h += '<div class="sheet-sec">다음날 숙취 (선택)</div><div class="qc-row">' + [1, 2, 3, 4, 5].map(function (n) { return '<button type="button" class="qc qc-sm' + (e.hangover === n ? ' on' : '') + '" onclick="setHangover(' + n + ')">' + HANG_LABEL[n] + '</button>'; }).join('') + '</div>';
+          h += '<input type="text" id="drinkNote" class="input" style="margin-top:12px;" placeholder="술자리 메모 (누구와, 어디서 등)" value="' + escapeHtml(e.note || '') + '" oninput="onDrinkNote(this.value)" onchange="saveDrinkNote(this.value)" />';
+          h += '<div class="item-meta" style="margin-top:10px;">' + (sb ? (sb.days === 0 ? '오늘 음주 기록이 있어요.' : '🥤 금주 ' + sb.days + '일째 (마지막 음주 ' + mdLabel(sb.last) + ')') : '아직 음주 기록이 없어요.') + '</div>';
+          h += '<div class="item-meta" style="margin-top:6px;">알코올 양(g) = 용량(ml) × 도수(%) × 0.789 로 계산한 대략적인 값이에요. 건강을 위해 과음은 피하세요.</div>';
+          box.innerHTML = h;
+        }
+        var bn = document.getElementById('todayDrinkBanner');
+        if (bn) {
+          var txt = '';
+          if (day.n) txt = '🍺 ' + (d === today ? '오늘' : mdLabel(d)) + ' 음주 · 알코올 ' + day.g + 'g (' + round1(day.g / 14) + '표준잔)';
+          else if (sb && sb.days >= 1 && d === today) txt = '🥤 금주 ' + sb.days + '일째';
+          bn.style.display = txt ? '' : 'none';
+          bn.innerHTML = txt ? '<div class="item-meta" style="margin:0 0 12px; font-size:13px; font-weight:700;">' + txt + ' <a href="#" onclick="goHealth(\'drink\'); return false;" style="color:var(--primary);">기록 ›</a></div>' : '';
+        }
+      }
 
       /* ---- 드라마: 마지막 회차를 넘어선 '중단 지점' 정리 ---- */
       /* 시작 회차: 앞 회차를 건너뛰고 보는 경우의 진행률 (watchedEps는 '몇 화까지 봤는지' 그대로 사용) */
@@ -8061,6 +8183,13 @@
         var r12 = [['증상', '시작일', '나은 날', '지속(일)', '최고 정도', '평균 정도', '날짜별 기록']];
         hh.symptoms.forEach(function (sy) { var ss = symStats(sy); r12.push([sy.name, sy.start, sy.end || '진행 중', symDays(sy), ss.max, ss.avg, Object.keys(sy.logs).sort().map(function (d) { return mdLabel(d) + ':' + (sy.logs[d].s || '-') + (sy.logs[d].note ? '(' + sy.logs[d].note + ')' : ''); }).join(' / ')]); });
         sheets.push({ name: '증상', rows: r12 });
+        var r13 = [['날짜', '종류', '단위', '수량', '알코올(g)', '숙취(1~5)', '메모']];
+        Object.keys(state.drinks).sort().forEach(function (d) {
+          var e = state.drinks[d];
+          (e.items || []).forEach(function (it, i) { var t = DRINK_TYPES[it.type] || { name: it.type, units: {} }, u = t.units[it.unit] || [it.unit, 0]; r13.push([d, t.name, u[0], it.count, round1(drinkGrams(it)), i === 0 ? (e.hangover || '') : '', i === 0 ? (e.note || '') : '']); });
+          if (!(e.items || []).length && (e.note || e.hangover)) r13.push([d, '', '', '', 0, e.hangover || '', e.note || '']);
+        });
+        sheets.push({ name: '음주', rows: r13 });
         var r7 = [['날짜', '항목', '시간(분)']];
         Object.keys(state.timeTracker).sort().forEach(function (d) {
           var c = {}; (state.timeTracker[d] || []).forEach(function (s) { if (s && s.cat) c[s.cat] = (c[s.cat] || 0) + 10; });
